@@ -97,6 +97,9 @@ export type Settings = {
   amoled: boolean; // true black backgrounds (dark themes)
   font: string; // lib/theme.ts fonts
   palette?: { nh: number; nc: number; ph: number; gh: number }; // the "custom" theme's rolled colours
+  mode?: "light" | "dark" | "system"; // the header Sun / Moon switch (DUWOP ModeToggle)
+  lightTheme?: string; // the one-look themes the switch last left on each side
+  darkTheme?: string;
 };
 
 export type Field = {

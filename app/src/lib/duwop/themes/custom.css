@@ -1,0 +1,6 @@
+.dark[data-theme="custom"] {
+  --nh: 200;
+  --nc: 0.03;
+  --primary: oklch(0.78 0.16 20);
+  --glow2: oklch(0.68 0.18 80);
+}

@@ -1,0 +1,6 @@
+.dark[data-theme="forest"] {
+  --nh: 165;
+  --nc: 0.022;
+  --primary: oklch(0.76 0.15 155);
+  --glow2: oklch(0.7 0.12 120);
+}

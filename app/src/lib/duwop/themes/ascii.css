@@ -1,0 +1,67 @@
+.dark[data-theme="ascii"] {
+  --nh: 150;
+  --nc: 0.02;
+  --primary: oklch(0.85 0.2 145);
+  --glow2: oklch(0.7 0.15 145);
+  --border: oklch(0.85 0.2 145 / 30%);
+  --radius: 0px;
+}
+
+/* ASCII: a green phosphor terminal. Double-line boxes, [ bracketed ] buttons and tags, a prompt and a blinking
+   cursor on titles, glowing text and scanlines over everything. Images keep their own colours (builder 2026-10-10: green-tinted
+   images were too much). */
+[data-theme="ascii"] {
+  font-variant-ligatures: none;
+}
+.dark[data-theme="ascii"] body {
+  text-shadow: 0 0 6px color-mix(in oklch, var(--primary) 30%, transparent);
+}
+.dark[data-theme="ascii"] .fx-title {
+  background: none;
+  color: var(--primary);
+}
+.dark[data-theme="ascii"] .fx-title::before {
+  content: "> ";
+  opacity: 0.6;
+}
+.dark[data-theme="ascii"] .fx-title::after {
+  content: "\2588";
+  margin-left: 0.15em;
+  font-weight: 400;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dark[data-theme="ascii"] .fx-title::after {
+    animation: fx-blink 1.1s step-end infinite;
+  }
+}
+@keyframes fx-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.dark[data-theme="ascii"] [data-slot="card"] {
+  border: 3px double color-mix(in oklch, var(--primary) 45%, transparent);
+}
+[data-theme="ascii"]
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="separator"], [data-slot="tabs-list"]) {
+  border-style: dashed;
+}
+[data-theme="ascii"] :is([data-slot="button"]:not([data-size^="icon"]), [data-slot="badge"])::before {
+  content: "[";
+  opacity: 0.7;
+}
+[data-theme="ascii"] :is([data-slot="button"]:not([data-size^="icon"]), [data-slot="badge"])::after {
+  content: "]";
+  opacity: 0.7;
+}
+.dark[data-theme="ascii"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, oklch(0 0 0 / 16%) 2px 3px);
+}
+[data-theme="ascii"] :is([data-slot="progress-indicator"], .fx-meter > *) {
+  background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px);
+}

@@ -1,0 +1,43 @@
+.dark[data-theme="cyberpunk"] {
+  --nh: 200;
+  --nc: 0.03;
+  --primary: oklch(0.92 0.19 105);
+  --glow2: oklch(0.82 0.15 195);
+  --radius: 0px;
+}
+
+/* A display font has its own proportions: the body font's size equaliser (--app-font-adjust) would shrink it. */
+[data-theme="cyberpunk"] .fx-title {
+  font-size-adjust: none;
+}
+
+/* Cyberpunk: glitched, upper-case titles; hazard stripes on cards; cut corners on buttons and image tiles. */
+.dark[data-theme="cyberpunk"] .fx-title {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background: none;
+  color: var(--primary);
+  text-shadow:
+    -2px 0 var(--glow2),
+    2px 0 oklch(0.65 0.26 350);
+}
+.dark[data-theme="cyberpunk"] [data-slot="card"] {
+  position: relative;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  border-color: color-mix(in oklch, var(--primary) 35%, transparent);
+}
+[data-theme="cyberpunk"] [data-slot="card"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: repeating-linear-gradient(-45deg, var(--primary) 0 8px, transparent 8px 16px);
+  opacity: 0.85;
+}
+[data-theme="cyberpunk"] :is([data-slot="button"], .fx-lift > *) {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+[data-theme="cyberpunk"] [data-slot="button"] {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

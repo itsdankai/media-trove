@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
   Bookmark,
@@ -19,6 +19,7 @@ import {
 import { type FormEvent, type ForwardRefExoticComponent, type RefAttributes, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { Anymouse } from "@/components/anymouse";
+import { ModeToggle } from "@/components/mode-toggle";
 import { BookmarkIcon } from "@/components/ui/bookmark-icon";
 import { CalendarDaysIcon } from "@/components/ui/calendar-days-icon";
 import { ClapperboardIcon } from "@/components/ui/clapperboard-icon";
@@ -34,7 +35,7 @@ import { SparklesIcon } from "@/components/ui/sparkles-icon";
 import { StarIcon } from "@/components/ui/star-icon";
 import { TvIcon } from "@/components/ui/tv-icon";
 import { api } from "@/lib/api";
-import { applyLook } from "@/lib/theme";
+import { applyLook, type Look } from "@/lib/theme";
 import { PopcornRain } from "./popcorn";
 
 const nav = [
@@ -64,6 +65,13 @@ export function Layout() {
     if (location.pathname === "/search") setQ(new URLSearchParams(location.search).get("q") ?? "");
   }, [location.pathname, location.search]);
   const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: api.settings });
+  const qc = useQueryClient();
+  // The Sun / Moon switch can change the theme too (Ember is dark only, so Sun goes to Daylight): save the whole look.
+  const saveLook = useMutation({
+    mutationFn: ({ theme, effects, amoled, font, palette, mode, lightTheme, darkTheme }: Look) =>
+      api.saveSettings({ theme, effects, amoled, font, palette, mode, lightTheme, darkTheme }),
+    onSuccess: (s) => qc.setQueryData(["settings"], s),
+  });
   // The saved look (Settings → Appearance), kept in step with the server's copy.
   useEffect(() => {
     if (settings) applyLook(settings);
@@ -131,8 +139,10 @@ export function Layout() {
                 aria-label="Search"
               />
             </form>
-            {/* Always on screen, every page (builder, 2026-11-25). No light/dark switch here, so it ends the row. */}
+            {/* Always on screen, every page (builder, 2026-11-25), just left of the light/dark switch. */}
             <Anymouse inHeader />
+            {/* Light / dark / system (DUWOP, every app's header). Saved to the server so every device matches. */}
+            <ModeToggle onChange={(look) => saveLook.mutate(look)} />
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">

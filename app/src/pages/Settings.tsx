@@ -197,27 +197,29 @@ function Appearance({ settings }: { settings: SettingsData }) {
       <h2 className="text-lg font-medium">Appearance</h2>
       {/* The picker shows each change at once; the server copy follows, so every device matches. */}
       <DuwopAppearance
-        onChange={({ theme, effects, amoled, font, palette }) => save.mutate({ theme, effects, amoled, font, palette })}
-      >
-        <label htmlFor="rating-posters" className="flex items-center gap-3 border-t pt-5 text-sm">
-          <Switch
-            id="rating-posters"
-            checked={settings.ratingPosters}
-            onCheckedChange={(on) => save.mutate({ ratingPosters: on })}
-            disabled={save.isPending}
-            aria-label="Rating posters"
-          />
-          <span>
-            Rating posters
-            <span className="block max-w-prose text-xs text-muted-foreground">
-              {config?.rpdb
-                ? "Movies and shows use RPDB posters with IMDb and Rotten Tomatoes scores on them. "
-                : "Movies and shows: add RPDB_API_KEY to the server's .env for posters with IMDb and Rotten Tomatoes scores. "}
-              Anime shows its community score (MyAnimeList, AniList and others).
-            </span>
+        onChange={({ theme, effects, amoled, font, palette, mode, lightTheme, darkTheme }) =>
+          save.mutate({ theme, effects, amoled, font, palette, mode, lightTheme, darkTheme })
+        }
+      />
+      {/* Outside the picker: it opens collapsed (DUWOP phase 10), and this switch shouldn't hide behind Edit. */}
+      <label htmlFor="rating-posters" className="flex items-center gap-3 border-t pt-5 text-sm">
+        <Switch
+          id="rating-posters"
+          checked={settings.ratingPosters}
+          onCheckedChange={(on) => save.mutate({ ratingPosters: on })}
+          disabled={save.isPending}
+          aria-label="Rating posters"
+        />
+        <span>
+          Rating posters
+          <span className="block max-w-prose text-xs text-muted-foreground">
+            {config?.rpdb
+              ? "Movies and shows use RPDB posters with IMDb and Rotten Tomatoes scores on them. "
+              : "Movies and shows: add RPDB_API_KEY to the server's .env for posters with IMDb and Rotten Tomatoes scores. "}
+            Anime shows its community score (MyAnimeList, AniList and others).
           </span>
-        </label>
-      </DuwopAppearance>
+        </span>
+      </label>
     </section>
   );
 }

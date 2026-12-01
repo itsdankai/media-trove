@@ -1,0 +1,31 @@
+.dark[data-theme="outrun"] {
+  --nh: 290;
+  --nc: 0.06;
+  --primary: oklch(0.78 0.17 55);
+  --glow2: oklch(0.65 0.26 340);
+}
+
+/* Outrun: chrome-and-sunset arcade title, italic and wide; cards sit on a neon strip. */
+.dark[data-theme="outrun"] .fx-title {
+  font-size: 1.875rem;
+  font-weight: 700;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.dark[data-theme="outrun"]:not([data-fx~="neon"]) .fx-title {
+  background: linear-gradient(
+    180deg,
+    oklch(0.96 0.06 95) 0%,
+    oklch(0.88 0.15 85) 38%,
+    var(--primary) 55%,
+    var(--glow2) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 2px 0 oklch(0.28 0.14 300))
+    drop-shadow(0 0 14px color-mix(in oklch, var(--glow2) 45%, transparent));
+}
+.dark[data-theme="outrun"] [data-slot="card"] {
+  border-bottom: 2px solid var(--glow2);
+}

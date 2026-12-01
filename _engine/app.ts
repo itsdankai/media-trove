@@ -207,8 +207,8 @@ export function createApp(
               .regex(/^[a-z0-9]{2,20}$/)
               .optional(),
             effects: z
-              .array(z.enum(["underglow", "ambient", "motion", "shine", "horizon", "neon"]))
-              .max(6)
+              .array(z.enum(["underglow", "ambient", "motion", "shine", "horizon", "neon", "popcorn"]))
+              .max(7)
               .optional(),
             palette: z
               .object({
@@ -219,6 +219,16 @@ export function createApp(
               })
               .optional(),
             amoled: z.boolean().optional(),
+            mode: z.enum(["light", "dark", "system"]).optional(),
+            // The Sun / Moon switch remembers the one-look theme it left on each side (DUWOP lookForSide).
+            lightTheme: z
+              .string()
+              .regex(/^[a-z0-9]{2,20}$/)
+              .optional(),
+            darkTheme: z
+              .string()
+              .regex(/^[a-z0-9]{2,20}$/)
+              .optional(),
             font: z
               .string()
               .regex(/^[a-z]{2,20}$/)

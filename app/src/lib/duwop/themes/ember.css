@@ -1,0 +1,6 @@
+.dark[data-theme="ember"] {
+  --nh: 40;
+  --nc: 0.014;
+  --primary: oklch(0.72 0.18 45);
+  --glow2: oklch(0.6 0.2 25);
+}
