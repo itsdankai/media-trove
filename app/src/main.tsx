@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { Layout } from "./components/Layout.tsx";
 import { authClient } from "./lib/auth.ts";
+import { Admin } from "./pages/Admin.tsx";
 import { Join, ResetPassword, SignIn } from "./pages/Auth.tsx";
 import { Calendar } from "./pages/Calendar.tsx";
 import { Detail } from "./pages/Detail.tsx";
@@ -58,6 +59,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="marketplace" element={<Navigate to="/plugins" replace />} />
               <Route path="import" element={<Import />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="admin" element={<Admin />} />
             </Route>
             <Route path="setup" element={<Setup />} />
           </Route>

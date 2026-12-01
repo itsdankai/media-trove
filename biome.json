@@ -1,5 +1,15 @@
 {
-  "files": { "includes": ["_engine/**", "plugins/**", "app/src/**", "!app/src/components/ui", "*.ts"] },
+  "files": {
+    "includes": [
+      "_engine/**",
+      "plugins/**",
+      "app/src/**",
+      "!app/src/components/ui",
+      "!app/src/components/app-shell.tsx",
+      "!app/src/lib/duwop",
+      "*.ts"
+    ]
+  },
   "formatter": { "indentStyle": "space", "lineWidth": 120 },
   "css": { "parser": { "tailwindDirectives": true } },
   "overrides": [
