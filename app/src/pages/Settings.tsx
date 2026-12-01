@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plug, RefreshCw, RotateCcw, Unplug, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import { Account, People } from "@/components/AccountSettings";
+import { Link, Navigate, useSearchParams } from "react-router";
+import { Account } from "@/components/AccountSettings";
 import { Anymouse } from "@/components/anymouse";
 import { Appearance as DuwopAppearance } from "@/components/appearance";
 import { Confirm } from "@/components/Confirm";
@@ -23,16 +23,13 @@ import {
   type SyncMode,
   timeAgo,
 } from "@/lib/api";
-import { authClient } from "@/lib/auth";
 import { friendlyError } from "@/lib/errors";
 
 export function Settings() {
   const qc = useQueryClient();
   const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: api.settings });
   const [params, setParams] = useSearchParams();
-  const isAdmin = (authClient.useSession().data?.user as { role?: string } | undefined)?.role === "admin";
-  const tabs = settingsTabs.filter((t) => t.id !== "people" || isAdmin);
-  const tab = tabs.find((t) => t.id === params.get("tab"))?.id ?? "tracking";
+  const tab = settingsTabs.find((t) => t.id === params.get("tab"))?.id ?? "tracking";
   const [threshold, setThreshold] = useState(0.9);
   useEffect(() => {
     if (settings) setThreshold(settings.watchedThreshold);
@@ -46,6 +43,9 @@ export function Settings() {
     },
   });
 
+  // People moved to Admin (DUWOP app shell, 2026-12-01); old links still land there.
+  if (params.get("tab") === "people") return <Navigate to="/admin" replace />;
+
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <div className="space-y-4">
@@ -57,9 +57,9 @@ export function Settings() {
         {/* One section at a time, so the page doesn't grow into one long scroll (builder, 2026-10-08).
             The tab is in the URL (?tab=apps), so a link or Back lands on the same one. */}
         <Tabs value={tab} onValueChange={(v) => setParams(v === "tracking" ? {} : { tab: v }, { replace: true })}>
-          {/* Six tabs (with People) are wider than a phone: let them wrap rather than scroll the page sideways. */}
+          {/* Five tabs are wider than a phone: let them wrap rather than scroll the page sideways. */}
           <TabsList className="max-w-full flex-wrap justify-start group-data-[orientation=horizontal]/tabs:h-auto">
-            {tabs.map((t) => (
+            {settingsTabs.map((t) => (
               <TabsTrigger key={t.id} value={t.id}>
                 {t.label}
               </TabsTrigger>
@@ -91,7 +91,6 @@ export function Settings() {
 
       {tab === "backups" && <Backups />}
       {tab === "account" && <Account />}
-      {tab === "people" && <People />}
     </div>
   );
 }
@@ -102,7 +101,6 @@ const settingsTabs = [
   { id: "apps", label: "Plugins" },
   { id: "backups", label: "Backups" },
   { id: "account", label: "Account" },
-  { id: "people", label: "People" }, // admin only
 ] as const;
 
 const windows = [
