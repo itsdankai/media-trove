@@ -1,3 +1,6 @@
+// Styles first: DUWOP core (in styles.css) must load before the add-on themes and effects that lib/theme.ts pulls in,
+// or core wins every same-weight rule (square ASCII corners went round, 2026-11-29).
+import "./styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,7 +19,6 @@ import { Search } from "./pages/Search.tsx";
 import { Settings } from "./pages/Settings.tsx";
 import { Setup } from "./pages/Setup.tsx";
 import { Favorites, Watchlist } from "./pages/Watchlist.tsx";
-import "./styles.css";
 
 /** Everything except the sign-in pages needs a session. */
 function SignedIn() {

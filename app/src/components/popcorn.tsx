@@ -1,9 +1,3 @@
-// DUWOP popcorn rain (@duwop/popcorn): popcorn drifting down behind the page. An opt-in add-on, not part of
-// every app: put <PopcornRain /> once near the top of the layout, and add the effect to the picker in
-// lib/duwop-config.ts: extraEffects: [{ id: "popcorn", name: "Popcorn rain", note: "..." }].
-// It shows only while the look's effects include "popcorn", moves by transform only (no repaint per frame),
-// and stays hidden for anyone who asked their system for less motion.
-
 import type { CSSProperties } from "react";
 
 const KERNELS = 16;

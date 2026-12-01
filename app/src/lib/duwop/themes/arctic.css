@@ -1,0 +1,6 @@
+.dark[data-theme="arctic"] {
+  --nh: 230;
+  --nc: 0.022;
+  --primary: oklch(0.85 0.1 210);
+  --glow2: oklch(0.75 0.09 250);
+}

@@ -1,0 +1,10 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx~="motion"] .fx-ambient::before {
+    animation: fx-drift 45s ease-in-out infinite alternate;
+  }
+}
+@keyframes fx-drift {
+  to {
+    transform: translate(7%, -5%) rotate(10deg) scale(1.12);
+  }
+}

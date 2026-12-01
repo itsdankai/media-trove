@@ -1,0 +1,6 @@
+.dark[data-theme="midnight"] {
+  --nh: 262;
+  --nc: 0.032;
+  --primary: oklch(0.72 0.17 252);
+  --glow2: oklch(0.62 0.18 290);
+}

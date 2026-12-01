@@ -1,0 +1,70 @@
+.dark[data-theme="8bit"] {
+  --nh: 265;
+  --nc: 0.05;
+  --primary: oklch(0.86 0.17 95);
+  --glow2: oklch(0.7 0.19 145);
+  --border: oklch(1 0 0 / 22%);
+  --input: oklch(1 0 0 / 30%);
+  --radius: 0px;
+}
+
+/* A display font has its own proportions: the body font's size equaliser (--app-font-adjust) would shrink it. */
+[data-theme="8bit"] .fx-title {
+  font-size-adjust: none;
+}
+
+/* 8-bit: an arcade title font with a hard pixel shadow; notched pixel frames and drop shadows on cards, buttons,
+   inputs, badges and image tiles; their images drawn with hard pixels; segmented bars; a faint dither on the page. */
+.dark[data-theme="8bit"] .fx-title {
+  font-size: 1.25rem;
+  line-height: 1.6;
+  background: none;
+  color: var(--primary);
+  text-shadow: 2px 2px 0 color-mix(in oklch, var(--glow2) 30%, black);
+}
+[data-theme="8bit"] {
+  --px: 3px;
+  --frame: color-mix(in oklch, var(--foreground) 70%, transparent);
+}
+.dark[data-theme="8bit"]
+  :is(
+    [data-slot="card"],
+    [data-slot="button"],
+    [data-slot="input"],
+    [data-slot="badge"],
+    [data-slot="tabs-list"],
+    .fx-lift > *
+  ) {
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--frame),
+    0 var(--px) 0 0 var(--frame),
+    calc(-1 * var(--px)) 0 0 0 var(--frame),
+    var(--px) 0 0 0 var(--frame),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--px) oklch(0 0 0 / 60%);
+}
+[data-theme="8bit"] [data-slot="button"][data-variant="default"] {
+  --frame: color-mix(in oklch, var(--primary) 55%, black);
+}
+[data-theme="8bit"] [data-slot="button"] {
+  text-transform: uppercase;
+}
+[data-theme="8bit"] [data-slot="button"]:active {
+  translate: var(--px) var(--px);
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--frame),
+    0 var(--px) 0 0 var(--frame),
+    calc(-1 * var(--px)) 0 0 0 var(--frame),
+    var(--px) 0 0 0 var(--frame);
+}
+[data-theme="8bit"] .fx-lift img {
+  image-rendering: pixelated;
+}
+[data-theme="8bit"] :is([data-slot="progress-indicator"], .fx-meter > *) {
+  background: repeating-linear-gradient(90deg, var(--primary) 0 6px, transparent 6px 8px);
+}
+.dark[data-theme="8bit"] body {
+  background-image: repeating-conic-gradient(oklch(1 0 0 / 3.5%) 0 25%, transparent 0 50%);
+  background-size: 4px 4px;
+}

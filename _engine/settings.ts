@@ -24,6 +24,11 @@ export type Settings = {
   amoled: boolean; // true black backgrounds for OLED screens (dark themes)
   font: string; // app/src/lib/theme.ts fonts
   palette?: { nh: number; nc: number; ph: number; gh: number }; // the "custom" theme's rolled colours
+  /** The header's Sun / Moon switch (DUWOP ModeToggle); unset = dark, as before 2026-11-29. */
+  mode?: "light" | "dark" | "system";
+  /** The one-look themes the switch last left on each side, so the other button brings them back. */
+  lightTheme?: string;
+  darkTheme?: string;
 };
 
 const defaults: Settings = {

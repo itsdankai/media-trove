@@ -1,0 +1,12 @@
+.dark[data-theme="mono"] {
+  --nh: 0;
+  --nc: 0;
+  --primary: oklch(0.93 0 0);
+  --glow2: oklch(0.6 0 0);
+}
+
+/* Mono: stark white titles, no gradient. */
+.dark[data-theme="mono"] .fx-title {
+  color: var(--foreground);
+  letter-spacing: 0.02em;
+}

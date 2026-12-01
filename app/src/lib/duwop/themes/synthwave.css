@@ -1,0 +1,11 @@
+.dark[data-theme="synthwave"] {
+  --nh: 300;
+  --nc: 0.045;
+  --primary: oklch(0.72 0.24 345);
+  --glow2: oklch(0.8 0.14 200);
+}
+
+/* Synthwave: hot pink into cyan, with a pink haze behind. */
+.dark[data-theme="synthwave"]:not([data-fx~="neon"]) .fx-title {
+  filter: drop-shadow(0 0 12px color-mix(in oklch, var(--primary) 55%, transparent));
+}

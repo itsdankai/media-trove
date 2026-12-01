@@ -1,8 +1,3 @@
-// DUWOP theme (@duwop/theme). Each theme is a set of colour tokens in duwop.css, selected by data-theme on
-// <html>; effects are words in data-fx; AMOLED is data-amoled; the font is --app-font. applyLook puts a
-// look on the page and saves it to localStorage, so the boot script can apply it before the app loads
-// (no flash). Apps that also save it elsewhere (a server, an account) subscribe with onLookChange.
-
 import { duwopConfig } from "./duwop-config";
 
 export type Theme = {
@@ -17,87 +12,95 @@ export type Theme = {
   effects?: string[];
   /** A Google Fonts family for page titles (.fx-title), loaded with the theme. */
   display?: string;
+  /** Where it sits in the picker (lower first). */
+  order?: number;
 };
 
+export type Effect = {
+  id: string;
+  name: string;
+  note: string;
+  /** Where it sits in the picker (lower first). */
+  order?: number;
+  /** true: switching themes keeps it on (popcorn and the like aren't part of any theme's look). */
+  keep?: boolean;
+};
+
+/** The theme every app has: Duskwood, light and dark. Every other theme is an add-on item (2026-11-29). */
 export const themes: Theme[] = [
-  { id: "duskwood", name: "Duskwood", note: "Gold on deep ink. The house look.", dark: true },
-  { id: "midnight", name: "Midnight", note: "Electric blue, after dark.", dark: true },
-  { id: "ember", name: "Ember", note: "Warm orange glow.", dark: true },
-  { id: "forest", name: "Forest", note: "Deep green and emerald.", dark: true },
-  { id: "synthwave", name: "Synthwave", note: "Neon pink and cyan.", dark: true },
-  { id: "rose", name: "Rose", note: "Soft pink on plum.", dark: true },
-  { id: "arctic", name: "Arctic", note: "Ice blue on slate.", dark: true },
-  { id: "mono", name: "Mono", note: "Black and white, no colour.", dark: true },
   {
-    id: "outrun",
-    name: "Outrun",
-    note: "80s arcade racer: sunset orange on violet.",
-    dark: true,
-    font: "chakra",
-    effects: ["underglow", "ambient", "horizon", "motion"],
-  },
-  {
-    id: "cyberpunk",
-    name: "Cyberpunk",
-    note: "Hazard yellow and cyan, hard edges.",
-    dark: true,
-    font: "chakra",
-    effects: ["underglow", "neon"],
-    display: "Orbitron",
-  },
-  {
-    id: "8bit",
-    name: "8-bit",
-    note: "Pixel frames, arcade titles, cartridge colours.",
-    dark: true,
-    font: "pixelify",
-    effects: ["underglow"],
-    display: "Press Start 2P",
-  },
-  {
-    id: "ascii",
-    name: "ASCII",
-    note: "Green phosphor terminal: text boxes, [ buttons ], scanlines.",
-    dark: true,
-    font: "jetbrains",
-    effects: ["underglow", "neon"],
-  },
-  { id: "custom", name: "Roll the dice", note: "A random palette. Roll again for another.", dark: true },
-  { id: "daylight", name: "Daylight", note: "Light mode.", dark: false },
-  {
-    id: "linen",
-    name: "Linen",
-    note: "Scandi neutrals: oat, clay and sage.",
-    dark: false,
-    font: "outfit",
-    display: "Fraunces",
+    id: "duskwood",
+    name: "Duskwood",
+    note: "Gold on deep ink, or ink on warm paper. The house look.",
+    dark: "both",
+    order: 0,
   },
 ];
 
-export const effects = [
-  { id: "underglow", name: "Underglow", note: "Cards lift and glow in the theme's colour when you point at them." },
-  { id: "ambient", name: "Ambient glow", note: "A soft wash of the theme's colours behind the page." },
-  { id: "motion", name: "Drifting glow", note: "Moves the ambient glow and the horizon grid. Needs one of them on." },
-  { id: "shine", name: "Shine", note: "A sweep of light across a card on hover." },
-  { id: "horizon", name: "Horizon", note: "An 80s neon grid running to the horizon." },
-  { id: "neon", name: "Neon", note: "Headings glow like neon tubes, with the odd flicker." },
-] as const;
+// Add-ons (@duwop/theme-<id>, @duwop/effect-<id>) install one file each into lib/duwop/themes/ and lib/duwop/effects/,
+// and are found here by themselves: installing one is all it takes, deleting its files takes it out. Each file exports
+// a Theme or Effect (or a list of them). Themes load first, so their CSS sits before the effects' (as it always has).
+const themeFiles = import.meta.glob("./duwop/themes/*.ts", { eager: true });
+const effectFiles = import.meta.glob("./duwop/effects/*.ts", { eager: true });
 
-/** The core effects plus this app's opt-in add-ons (extraEffects in duwop-config), for the picker. */
-export const allEffects = [...effects, ...(duwopConfig.extraEffects ?? [])];
+type Entry = { id: string; name: string; order?: number };
+const entries = <T extends Entry>(files: Record<string, unknown>): T[] =>
+  Object.values(files)
+    .flatMap((file) => Object.values(file as object))
+    .flatMap((v) => (Array.isArray(v) ? v : [v]))
+    .filter((v): v is T => typeof v?.id === "string" && typeof v?.name === "string")
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+/** First of each id wins, so an add-on listed twice (installed and in the config) shows once. */
+const once = <T extends { id: string }>(list: T[]) => list.filter((x, i) => list.findIndex((y) => y.id === x.id) === i);
 
-/** The core themes plus this app's add-on themes (extraThemes in duwop-config, e.g. @duwop/gods). */
-export const allThemes: Theme[] = [...themes, ...(duwopConfig.extraThemes ?? [])];
+/** Every installed effect (add-on items), in picker order. */
+export const effects: Effect[] = entries<Effect>(effectFiles);
+
+/** The installed effects plus this app's own (extraEffects in duwop-config), for the picker. */
+export const allEffects: Effect[] = once([...effects, ...(duwopConfig.extraEffects ?? [])]);
+
+/** Duskwood, the installed add-on themes, and this app's own packs (extraThemes in duwop-config, e.g. @duwop/gods). */
+export const allThemes: Theme[] = once([...themes, ...entries<Theme>(themeFiles), ...(duwopConfig.extraThemes ?? [])]);
 
 /** Fonts from Google Fonts, loaded only when picked. Inter is the default; System needs no download. */
 export const fonts = [
   // adjust: a font-size-adjust value that gives each font about the same text width as Inter, so switching
   // fonts never reshapes the layout (measured in Chromium; JetBrains Mono was 19% wider, Outfit 9% narrower).
-  { id: "inter", name: "Inter", family: "Inter", adjust: 0, note: "The default. Clean and neutral." },
-  { id: "system", name: "System", family: "", adjust: 0.539, note: "Your device's own font. Nothing to download." },
-  { id: "outfit", name: "Outfit", family: "Outfit", adjust: 0.521, note: "Round and friendly." },
-  { id: "spacegrotesk", name: "Space Grotesk", family: "Space Grotesk", adjust: 0.481, note: "Techy, a bit quirky." },
-  { id: "lexend", name: "Lexend", family: "Lexend", adjust: 0.525, note: "Wide and easy to read." },
+  {
+    id: "inter",
+    name: "Inter",
+    family: "Inter",
+    adjust: 0,
+    note: "The default. Clean and neutral.",
+  },
+  {
+    id: "system",
+    name: "System",
+    family: "",
+    adjust: 0.539,
+    note: "Your device's own font. Nothing to download.",
+  },
+  {
+    id: "outfit",
+    name: "Outfit",
+    family: "Outfit",
+    adjust: 0.521,
+    note: "Round and friendly.",
+  },
+  {
+    id: "spacegrotesk",
+    name: "Space Grotesk",
+    family: "Space Grotesk",
+    adjust: 0.481,
+    note: "Techy, a bit quirky.",
+  },
+  {
+    id: "lexend",
+    name: "Lexend",
+    family: "Lexend",
+    adjust: 0.525,
+    note: "Wide and easy to read.",
+  },
   {
     id: "atkinson",
     name: "Atkinson Hyperlegible",
@@ -105,7 +108,13 @@ export const fonts = [
     adjust: 0.537,
     note: "Made for low vision.",
   },
-  { id: "nunito", name: "Nunito", family: "Nunito", adjust: 0.505, note: "Soft rounded ends." },
+  {
+    id: "nunito",
+    name: "Nunito",
+    family: "Nunito",
+    adjust: 0.505,
+    note: "Soft rounded ends.",
+  },
   {
     id: "jetbrains",
     name: "JetBrains Mono",
@@ -120,25 +129,34 @@ export const fonts = [
     adjust: 0.453,
     note: "Chunky pixels, 8-bit style.",
   },
-  { id: "chakra", name: "Chakra Petch", family: "Chakra Petch", adjust: 0.529, note: "Squared-off, sci-fi HUD." },
+  {
+    id: "chakra",
+    name: "Chakra Petch",
+    family: "Chakra Petch",
+    adjust: 0.529,
+    note: "Squared-off, sci-fi HUD.",
+  },
 ] as const;
 
 /**
  * The look after picking a theme: its own font and effects, or the defaults when it has none. A font another
  * theme brought along goes back to the default; one the person picked themselves stays. (Builder 2026-10-10:
- * themes should look the part without a separate "Use them" step.)
+ * themes should look the part without a separate "Use them" step.) Effects this app hasn't installed are left out.
  */
 export function lookForTheme(id: string, look: Look): Look {
   const theme = allThemes.find((t) => t.id === id) ?? themes[0];
-  const themeFonts = new Set(themes.map((t) => t.font).filter(Boolean));
+  const themeFonts = new Set(allThemes.map((t) => t.font).filter(Boolean));
   const font = theme.font ?? (themeFonts.has(look.font) ? duwopConfig.defaultLook.font : look.font);
-  // Add-on effects (popcorn and the like) aren't part of any theme's look, so switching themes keeps them.
-  const addOns = look.effects.filter((e) => duwopConfig.extraEffects?.some((x) => x.id === e));
+  const installed = (e: string) => allEffects.some((x) => x.id === e);
+  // Add-on effects that aren't part of any theme's look (popcorn and the like) stay on across theme switches.
+  const kept = (e: string) =>
+    effects.some((x) => x.id === e && x.keep) || !!duwopConfig.extraEffects?.some((x) => x.id === e);
+  const own = (theme.effects ?? duwopConfig.defaultLook.effects).filter(installed);
   return {
     ...look,
     theme: theme.id,
     font,
-    effects: [...(theme.effects ?? duwopConfig.defaultLook.effects), ...addOns],
+    effects: [...new Set([...own, ...look.effects.filter(kept)])],
   };
 }
 
@@ -148,10 +166,21 @@ const googleFont = (family: string) =>
 /** A rolled palette: neutral hue and chroma, accent hue, second-glow hue. */
 export type Palette = { nh: number; nc: number; ph: number; gh: number };
 
-/** light / dark / system, for themes with both looks. System follows the device and updates live. */
+/** light / dark / system, for themes with both looks. System follows the device and updates live (a config's
+ *  defaultLook may use it; the header switch only sets light or dark). */
 export type Mode = "light" | "dark" | "system";
 
-export type Look = { theme: string; effects: string[]; amoled: boolean; font: string; palette?: Palette; mode?: Mode };
+export type Look = {
+  theme: string;
+  effects: string[];
+  amoled: boolean;
+  font: string;
+  palette?: Palette;
+  mode?: Mode;
+  /** The one-look themes the Sun/Moon switch last left on each side, so the other button brings them back. */
+  lightTheme?: string;
+  darkTheme?: string;
+};
 
 const prefersDark = () => typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -162,6 +191,38 @@ export const isDark = (theme: Theme, mode: Mode = "dark") =>
 /** The themes this app lets users pick (lib/duwop-config.ts). */
 export const allowedThemes = () =>
   duwopConfig.themes === "all" ? allThemes : allThemes.filter((t) => duwopConfig.themes.includes(t.id));
+
+export type Side = "light" | "dark";
+
+/** Which side of the Sun/Moon switch a look shows now. */
+export const sideOf = (look: Look): Side => {
+  const theme = allThemes.find((t) => t.id === look.theme) ?? themes[0];
+  return isDark(theme, look.mode) ? "dark" : "light";
+};
+
+const canShow = (t: Theme, side: Side) => t.dark === "both" || t.dark === (side === "dark");
+
+/**
+ * The look the Sun (light) or Moon (dark) button paints, or null when no allowed theme can show that side
+ * (builder 2026-11-29: the Sun/Moon switch on every app). A theme with both looks just changes mode. A one-look
+ * theme (Ember is dark only) jumps to the theme last left on the other side, else Daylight (light) or the app's
+ * default theme (dark), else the first allowed theme that can show it; the theme it leaves is remembered on the look.
+ */
+export function lookForSide(look: Look, side: Side): Look | null {
+  const theme = allThemes.find((t) => t.id === look.theme) ?? themes[0];
+  if (theme.dark === "both") return { ...look, mode: side };
+  if (canShow(theme, side)) return look;
+  const allowed = allowedThemes();
+  const ok = (id: string | undefined) => allowed.find((t) => t.id === id && canShow(t, side));
+  const target =
+    ok(side === "light" ? look.lightTheme : look.darkTheme) ??
+    ok(side === "light" ? "daylight" : duwopConfig.defaultLook.theme) ??
+    allowed.find((t) => t.dark === (side === "dark")) ??
+    allowed.find((t) => canShow(t, side));
+  if (!target) return null;
+  const left = side === "light" ? { darkTheme: theme.id } : { lightTheme: theme.id };
+  return { ...lookForTheme(target.id, { ...look, ...left }), mode: side };
+}
 
 /** A random, readable palette for the "custom" theme: any neutral hue, an accent on the opposite side of
  *  the wheel, lightness and chroma kept in the range every other dark theme uses. */
@@ -187,8 +248,61 @@ const PALETTE_VARS = ["--nh", "--nc", "--primary", "--glow2"];
 
 /** Theme ids that were renamed, so looks saved under the old id keep working. duwop-boot.js has its own copy. */
 export const renamedThemes: Record<string, string> = { trove: "duskwood" };
-const current = (look: Look): Look =>
-  renamedThemes[look.theme] ? { ...look, theme: renamedThemes[look.theme] } : look;
+/** The app's default look, on Duskwood if its own theme isn't installed. */
+const fallbackLook = (): Look => {
+  const d = duwopConfig.defaultLook;
+  return allThemes.some((t) => t.id === d.theme) ? d : { ...d, theme: themes[0].id };
+};
+
+/** A saved look made for this app as it is now: a renamed theme takes its new id; a theme this app doesn't have
+ *  (an add-on removed, a typo) gives the default look instead; effects it doesn't have are dropped. */
+export function currentLook(look: Look): Look {
+  const id = renamedThemes[look.theme] ?? look.theme;
+  const base = allThemes.some((t) => t.id === id) ? { ...look, theme: id } : fallbackLook();
+  return {
+    ...base,
+    effects: base.effects.filter((e) => allEffects.some((x) => x.id === e)),
+  };
+}
+
+/** Everything the boot script needs to paint a look without this module: the copy applyLook saves. */
+export function paintCopy(look: Look) {
+  const theme = allThemes.find((t) => t.id === look.theme) ?? themes[0];
+  const font = fonts.find((f) => f.id === look.font) ?? fonts[0];
+  // loadFonts: false = the app hosts its fonts itself (a strict CSP, no Google calls); only the names are set.
+  const google = duwopConfig.loadFonts !== false;
+  return {
+    ...look,
+    dark: isDark(theme, look.mode),
+    both: theme.dark === "both",
+    family: font.family as string,
+    adjust: font.adjust as number,
+    url: google && font.family ? googleFont(font.family) : "",
+    vars: theme.id === "custom" && look.palette ? paletteVars(look.palette) : {},
+    display: theme.display ?? "",
+    // Press Start 2P has only a regular weight; asking for others fails the whole request.
+    displayUrl:
+      google && theme.display
+        ? `https://fonts.googleapis.com/css2?family=${encodeURIComponent(theme.display)}&display=swap`
+        : "",
+  };
+}
+
+// What this app has installed, for the boot script: a saved look whose theme is gone paints the fallback instead
+// of an unstyled page. Written on every load, so it is one visit behind after an app removes a theme.
+try {
+  if (typeof localStorage !== "undefined")
+    localStorage.setItem(
+      `${duwopConfig.storageKey}:installed`,
+      JSON.stringify({
+        themes: allThemes.map((t) => t.id),
+        effects: allEffects.map((e) => e.id),
+        fallback: paintCopy(fallbackLook()),
+      }),
+    );
+} catch {
+  // Storage blocked: the boot script then trusts the saved look.
+}
 
 const listeners = new Set<(look: Look) => void>();
 
@@ -209,63 +323,39 @@ export function onLookChange(fn: (look: Look) => void) {
 export function loadLook(): Look {
   try {
     const saved = JSON.parse(localStorage.getItem(duwopConfig.storageKey) || "null");
-    if (saved?.theme && Array.isArray(saved.effects)) return current(saved);
+    if (saved?.theme && Array.isArray(saved.effects)) return currentLook(saved);
   } catch {
     // Storage blocked or bad JSON: fall through to the default.
   }
-  return duwopConfig.defaultLook;
+  return fallbackLook();
 }
 
 /** Puts a look on the page now, remembers it for the next load, and tells onLookChange subscribers.
  *  Returns the look as applied (the "custom" theme gains a palette if it had none). */
 export function applyLook(look: Look): Look {
-  look = current(look);
+  look = currentLook(look);
+  if (look.theme === "custom" && !look.palette) look = { ...look, palette: rollPalette() };
+  const paint = paintCopy(look);
   const html = document.documentElement;
-  const theme = allThemes.find((t) => t.id === look.theme) ?? themes[0];
-  const font = fonts.find((f) => f.id === look.font) ?? fonts[0];
-  // loadFonts: false = the app hosts its fonts itself (a strict CSP, no Google calls); only the names are set.
-  const google = duwopConfig.loadFonts !== false;
-  const url = google && font.family ? googleFont(font.family) : "";
-  // Press Start 2P has only a regular weight; asking for others fails the whole request.
-  const displayUrl =
-    google && theme.display
-      ? `https://fonts.googleapis.com/css2?family=${encodeURIComponent(theme.display)}&display=swap`
-      : "";
-  if (theme.id === "custom" && !look.palette) look = { ...look, palette: rollPalette() };
-  const vars = theme.id === "custom" && look.palette ? paletteVars(look.palette) : {};
 
-  html.dataset.theme = theme.id;
+  html.dataset.theme = look.theme;
   html.dataset.fx = look.effects.join(" ");
-  const dark = isDark(theme, look.mode);
   shown = look;
-  html.classList.toggle("dark", dark);
+  html.classList.toggle("dark", paint.dark);
   html.toggleAttribute("data-amoled", look.amoled);
-  html.style.setProperty("--app-font", font.family ? `"${font.family}"` : "system-ui");
-  if (font.adjust) html.style.setProperty("--app-font-adjust", String(font.adjust));
+  html.style.setProperty("--app-font", paint.family ? `"${paint.family}"` : "system-ui");
+  if (paint.adjust) html.style.setProperty("--app-font-adjust", String(paint.adjust));
   else html.style.removeProperty("--app-font-adjust");
   for (const v of PALETTE_VARS) html.style.removeProperty(v);
-  for (const [k, v] of Object.entries(vars)) html.style.setProperty(k, v);
-  if (theme.display) html.style.setProperty("--app-display", `"${theme.display}"`);
+  for (const [k, v] of Object.entries(paint.vars)) html.style.setProperty(k, v);
+  if (paint.display) html.style.setProperty("--app-display", `"${paint.display}"`);
   else html.style.removeProperty("--app-display");
-  loadFont(url);
-  loadFont(displayUrl, "app-display-font");
+  loadFont(paint.url);
+  loadFont(paint.displayUrl, "app-display-font");
 
   try {
     // The boot script reads this copy, so it carries everything needed to paint without this module.
-    localStorage.setItem(
-      duwopConfig.storageKey,
-      JSON.stringify({
-        ...look,
-        dark,
-        both: theme.dark === "both",
-        family: font.family,
-        adjust: font.adjust,
-        url,
-        vars,
-        display: theme.display ?? "",
-        displayUrl,
-      }),
-    );
+    localStorage.setItem(duwopConfig.storageKey, JSON.stringify(paint));
   } catch {
     // Private windows can refuse storage; the look still applies for this visit.
   }
