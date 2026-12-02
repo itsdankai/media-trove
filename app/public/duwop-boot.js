@@ -6,6 +6,7 @@
 // data-effects (optional, space-separated) are the ids the app has installed. Without them it uses the list
 // lib/theme.ts saved last visit ("<key>:installed"). A saved theme the app no longer has paints the default instead.
 // It reads the copy lib/theme.ts applyLook saves, which already carries everything needed to paint.
+// A ?duwop= try-it link paints on top of it (see below).
 (() => {
   const me = document.currentScript;
   try {
@@ -33,8 +34,42 @@
     // Renamed themes (lib/theme.ts renamedThemes): old saved ids still paint the right theme.
     const theme = look.theme && ({ trove: "duskwood" }[look.theme] || look.theme);
     if (!theme || (themes && !themes.includes(theme))) look = fallback;
+    else look = { ...look, theme };
+    // A try-it link (?duwop=theme:outrun,+neon,-glow,mode:light; lib/theme.ts readPreview reads the same) paints on
+    // top of the saved look for this page only and saves nothing. A theme needs the kinds lib/theme.ts saved last visit.
+    const link = /[?&]duwop=([^&]*)/.exec(location.search);
+    let parts = [];
+    try {
+      parts = link ? decodeURIComponent(link[1]).split(",") : [];
+    } catch {
+      // A broken %-escape: no preview, the saved look still paints.
+    }
+    if (parts.length) {
+      look = { ...look, effects: look.effects || [] };
+      const looks = installed.looks || {};
+      for (const part of parts) {
+        const [k, v] = part.split(":");
+        // The theme's own paint (effects, fonts, no stale custom colours), keeping the saved mode, AMOLED and the
+        // effects that stay on across themes, as lib/theme.ts lookForTheme does.
+        if (k === "theme" && Object.prototype.hasOwnProperty.call(looks, v) && (!themes || themes.includes(v)))
+          look = {
+            ...looks[v],
+            mode: look.mode,
+            amoled: look.amoled,
+            effects: looks[v].effects.concat(look.effects.filter((e) => (installed.keep || []).includes(e))),
+          };
+      }
+      // mode: on a one-look theme (Ember is dark only) is left to lib/theme.ts, which picks the other side's theme.
+      for (const part of parts) {
+        const [k, v] = part.split(":");
+        if (k === "mode" && (v === "light" || v === "dark")) look.mode = v;
+        else if (!/^[+-][\w-]+$/.test(part)) continue;
+        else if (part[0] === "+") look.effects = look.effects.concat(part.slice(1));
+        else look.effects = look.effects.filter((e) => e !== part.slice(1));
+      }
+    }
     const html = document.documentElement;
-    html.dataset.theme = look === fallback ? look.theme : theme;
+    html.dataset.theme = look.theme;
     html.dataset.fx = (look.effects || []).filter((e) => !effects || effects.includes(e)).join(" ");
     // Themes with both looks follow the saved mode; "system" asks the device (lib/theme.ts isDark does the same).
     const mode = look.mode || "dark";

@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { Moon, Sun } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { applyLook, type Look, loadLook, lookForSide, onLookChange, type Side, sideOf } from "@/lib/theme";
+import { applyLook, type Look, loadLook, lookForSide, onLookChange, previewing, type Side, sideOf } from "@/lib/theme";
 
 const sides: { id: Side; label: string; Icon: typeof Sun }[] = [
   { id: "light", label: "Light", Icon: Sun },
@@ -13,7 +13,7 @@ export function ModeToggle({ className, onChange }: { className?: string; onChan
   const [look, setLook] = useState<Look | null>(null);
   useEffect(() => {
     setLook(loadLook());
-    const off = onLookChange(setLook); // the Appearance picker may change the theme under us
+    const off = onLookChange(setLook, true); // the Appearance picker may change the theme under us
     return () => {
       off();
     };
@@ -35,9 +35,9 @@ export function ModeToggle({ className, onChange }: { className?: string; onChan
     if (!look || s === shown) return;
     const next = lookForSide(loadLook(), s);
     if (!next) return setNote(s);
-    const applied = applyLook(next);
+    const applied = applyLook(next, { picked: true });
     setLook(applied);
-    onChange?.(applied);
+    if (!previewing) onChange?.(applied); // a ?duwop= try-it link is never saved
   };
 
   // Radio group keys: arrows move to the other side and pick it; Tab leaves the group.
