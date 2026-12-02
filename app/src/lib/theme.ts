@@ -297,6 +297,10 @@ try {
       JSON.stringify({
         themes: allThemes.map((t) => t.id),
         effects: allEffects.map((e) => e.id),
+        // For a try-it link's theme: each theme's paint as lookForTheme would pick it, and the effects that stay on
+        // across theme switches.
+        looks: Object.fromEntries(allThemes.map((t) => [t.id, paintCopy(lookForTheme(t.id, fallbackLook()))])),
+        keep: [...effects.filter((e) => e.keep), ...(duwopConfig.extraEffects ?? [])].map((e) => e.id),
         fallback: paintCopy(fallbackLook()),
       }),
     );
@@ -304,23 +308,68 @@ try {
   // Storage blocked: the boot script then trusts the saved look.
 }
 
-const listeners = new Set<(look: Look) => void>();
+// Each subscriber, and whether it also hears looks shown by a try-it link (only pickers that just re-render do).
+const listeners = new Map<(look: Look) => void, boolean>();
 
 // The look on the page now. When it's in system mode, a change on the device (sunset, a settings toggle) re-applies it.
 let shown: Look | null = null;
 if (typeof matchMedia === "function")
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if (shown?.mode === "system") applyLook(shown);
+    if (shown?.mode === "system") applyLook(shown, { picked: true });
   });
 
-/** Runs fn every time applyLook runs. Returns a function that unsubscribes. */
-export function onLookChange(fn: (look: Look) => void) {
-  listeners.add(fn);
+/** Runs fn every time applyLook runs. Returns a function that unsubscribes. While a ?duwop= try-it link is open
+ *  fn isn't called (apps save the look to their server here), unless duringPreview is true. */
+export function onLookChange(fn: (look: Look) => void, duringPreview = false) {
+  listeners.set(fn, duringPreview);
   return () => listeners.delete(fn);
 }
 
-/** The saved look, or the app's default. */
+/**
+ * A try-it link: ?duwop=theme:outrun,+neon,-glow,mode:light (the Chop Shop makes them) shows a look on top of the
+ * saved one, for this page only. While it is on, its parts win over the app's own applyLook calls (an app applying
+ * the look from its server can't undo it) but not over a person's clicks in the pickers (applyLook picked); nothing
+ * is written to storage, onLookChange subscribers aren't told, and previewing tells pickers not to save the look
+ * anywhere. Ids this app doesn't have are skipped. duwop-boot.js reads the same link before the page paints.
+ */
+type Preview = { theme?: string; mode?: Side; add: string[]; drop: string[] };
+function readPreview(): Preview | null {
+  try {
+    // Read by hand: URLSearchParams would turn the "+" of "+neon" into a space.
+    const raw = typeof location === "undefined" ? null : /[?&]duwop=([^&]*)/.exec(location.search);
+    if (!raw) return null;
+    const p: Preview = { add: [], drop: [] };
+    for (const part of decodeURIComponent(raw[1]).split(",")) {
+      const [k, v] = part.split(":");
+      if (k === "theme" && allThemes.some((t) => t.id === v)) p.theme = v;
+      else if (k === "mode" && (v === "light" || v === "dark")) p.mode = v;
+      else if (/^[+-][\w-]+$/.test(part)) (part[0] === "+" ? p.add : p.drop).push(part.slice(1));
+    }
+    return p;
+  } catch {
+    return null; // a broken %-escape: no preview
+  }
+}
+const preview = readPreview();
+/** true while the page was opened with a ?duwop= try-it link: don't save the look to a server. */
+export const previewing = preview !== null;
+let previewLook: Look | null = null;
+
+function withPreview(look: Look): Look {
+  if (!preview) return look;
+  let l = preview.theme ? lookForTheme(preview.theme, look) : look;
+  if (preview.mode) l = preview.theme ? { ...l, mode: preview.mode } : (lookForSide(l, preview.mode) ?? l);
+  const fx = [...l.effects, ...preview.add].filter((e) => !preview.drop.includes(e));
+  return { ...l, effects: [...new Set(fx)] };
+}
+
+/** The saved look, or the app's default (with a try-it link's parts on top while one is open). */
 export function loadLook(): Look {
+  if (previewLook) return previewLook;
+  return withPreview(savedLook());
+}
+
+function savedLook(): Look {
   try {
     const saved = JSON.parse(localStorage.getItem(duwopConfig.storageKey) || "null");
     if (saved?.theme && Array.isArray(saved.effects)) return currentLook(saved);
@@ -331,9 +380,10 @@ export function loadLook(): Look {
 }
 
 /** Puts a look on the page now, remembers it for the next load, and tells onLookChange subscribers.
- *  Returns the look as applied (the "custom" theme gains a palette if it had none). */
-export function applyLook(look: Look): Look {
-  look = currentLook(look);
+ *  Returns the look as applied (the "custom" theme gains a palette if it had none). picked: a person chose it in a
+ *  picker, so a try-it link's parts don't override it (it still isn't saved while the link is open). */
+export function applyLook(look: Look, { picked = false } = {}): Look {
+  look = currentLook(picked ? look : withPreview(look));
   if (look.theme === "custom" && !look.palette) look = { ...look, palette: rollPalette() };
   const paint = paintCopy(look);
   const html = document.documentElement;
@@ -355,11 +405,13 @@ export function applyLook(look: Look): Look {
 
   try {
     // The boot script reads this copy, so it carries everything needed to paint without this module.
-    localStorage.setItem(duwopConfig.storageKey, JSON.stringify(paint));
+    // A try-it link keeps its look in memory only: the saved look stays as it was.
+    if (preview) previewLook = look;
+    else localStorage.setItem(duwopConfig.storageKey, JSON.stringify(paint));
   } catch {
     // Private windows can refuse storage; the look still applies for this visit.
   }
-  for (const fn of listeners) fn(look);
+  for (const [fn, duringPreview] of listeners) if (duringPreview || !preview) fn(look);
   return look;
 }
 
