@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { type Db, type EventRow, events } from "./db.ts";
+import type { EpisodeMap } from "./metadata/cinemeta.ts";
 import type { MediaKind } from "./metadata/types.ts";
 
 export type NewEvent = {
@@ -132,6 +133,7 @@ export function project(
   airedEpisodes?: number,
   threshold = DEFAULT_THRESHOLD,
   airing = false, // shows: still making episodes (TMDB status isn't Ended/Canceled)
+  episodes: EpisodeMap | null = null, // shows: puts Stremio/Nuvio numbers into TMDB's seasons (cinemeta.ts)
 ): TrackState {
   // Same instant, different kinds: a position report goes before "watched"/"finished", so marking
   // something done wins over the stale position some apps keep (Stremio keeps 29% after "mark watched").
@@ -151,12 +153,13 @@ export function project(
     let current: TrackState["current"] = null;
     for (const e of list) {
       if (e.season == null || e.episode == null) continue;
-      const tag = episodeTag(e.season, e.episode);
+      const [season, episode] = episodes ? episodes.toTmdb(e) : [e.season, e.episode];
+      const tag = episodeTag(season, episode);
       const v = eps.get(tag) ?? new Viewing();
       eps.set(tag, v);
       v.apply(e, threshold);
-      if (v.progress != null) current = { season: e.season, episode: e.episode, progress: v.progress };
-      else if (current && current.season === e.season && current.episode === e.episode) current = null;
+      if (v.progress != null) current = { season, episode, progress: v.progress };
+      else if (current && current.season === season && current.episode === episode) current = null;
     }
     // Sync rule 1: an episode is watched if any source ever completed it (same episode counts once).
     const seen = [...eps].filter(([, v]) => v.watches > 0).map(([tag]) => tag);

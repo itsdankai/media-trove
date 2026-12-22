@@ -25,6 +25,7 @@ import {
 import { parseTrakt } from "./imports/trakt.ts";
 import { ImportUserError, type Parsed, type UploadFile } from "./imports/types.ts";
 import { createLibrary, type Library } from "./library.ts";
+import { episodeMap } from "./metadata/cinemeta.ts";
 import { type MediaKind, type MetadataProvider, mediaKinds, ProviderUnavailable, parseKey } from "./metadata/types.ts";
 import { type PluginHost, PluginUserError } from "./plugins/host.ts";
 import { getSettings, updateSettings } from "./settings.ts";
@@ -78,6 +79,7 @@ export function createApp(
       m.extra.airedEpisodes as number | undefined,
       s.watchedThreshold,
       moreComing(m, s.caughtUpDays),
+      m.kind === "show" ? episodeMap(m.extra, list) : null,
     );
   };
 

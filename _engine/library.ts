@@ -68,6 +68,11 @@ export function createLibrary(
   function upsertMedia(info: MediaInfo) {
     const extra: Record<string, unknown> = { ...info.extra, subtitle: info.subtitle ?? info.extra.subtitle ?? null };
     let genres = info.genres;
+    // Cinemeta didn't answer this time (undefined): keep the season sizes it gave before.
+    if (info.kind === "show" && extra.cinemetaSeasons === undefined && "seasons" in extra) {
+      const before = db.select().from(media).where(eq(media.key, info.key)).get();
+      if (before?.extra.cinemetaSeasons !== undefined) extra.cinemetaSeasons = before.extra.cinemetaSeasons;
+    }
     if (extra.anime === true) {
       // Fresh TMDB details don't carry the anime dataset's part: keep what was looked up before.
       const before = db.select().from(media).where(eq(media.key, info.key)).get();
@@ -154,6 +159,8 @@ export function createLibrary(
           (m) =>
             m.extra.metaVersion !== CURRENT_META ||
             (m.kind === "show" && !ended.has(String(m.extra.status)) && now - m.updatedAt > day) ||
+            // Shows cached before Cinemeta season sizes were kept (2026-12-22), or whose lookup failed.
+            (m.kind === "show" && m.key.startsWith("tmdb-") && m.extra.cinemetaSeasons === undefined) ||
             (m.extra.anime === true && !animeDbCurrent(m.extra) && animeInfo !== null),
         );
       let done = 0;

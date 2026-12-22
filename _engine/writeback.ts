@@ -16,6 +16,7 @@ import { decrypt, encrypt } from "./crypto.ts";
 import { type ConnectionRow, connections, type Db, type EventRow, events, media, pushes } from "./db.ts";
 import { eventsFor, project } from "./events.ts";
 import type { Library } from "./library.ts";
+import { CINEMETA_NUMBERED, episodeMap } from "./metadata/cinemeta.ts";
 import { type MediaKind, parseKey } from "./metadata/types.ts";
 import type { PluginHost } from "./plugins/host.ts";
 import { getSettings } from "./settings.ts";
@@ -71,9 +72,20 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
       if (!kinds.has(kind)) continue;
       const list = eventsFor(db, m.key);
       if (!list.length) continue;
-      const state = project(kind, list, m.extra.airedEpisodes as number | undefined, threshold);
-      const watchedNow = (s: number, e: number) =>
-        kind === "movie" ? (state.watchCount ?? 0) > 0 : (state.watchedEpisodes ?? []).includes(`s${s}e${e}`);
+      const map = kind === "show" ? episodeMap(m.extra, list) : null;
+      const state = project(kind, list, m.extra.airedEpisodes as number | undefined, threshold, false, map);
+      // Shows Cinemeta splits into seasons differently from TMDB (cinemeta.ts): episodes are grouped and sent
+      // in the app's own numbering. Stremio and Nuvio number by Cinemeta; other apps get the numbers the
+      // events carry, as before.
+      const toApp = (ev: EventRow): [number, number] => {
+        if (!map || !CINEMETA_NUMBERED.has(conn.pluginId)) return [ev.season as number, ev.episode as number];
+        return map.toCinemeta(...map.toTmdb(ev));
+      };
+      const watchedNow = (ev: EventRow) => {
+        if (kind === "movie") return (state.watchCount ?? 0) > 0;
+        const [s, e] = map ? map.toTmdb(ev) : [ev.season, ev.episode];
+        return (state.watchedEpisodes ?? []).includes(`s${s}e${e}`);
+      };
 
       // Group the decisive events (marks, unmarks, and positions past the threshold) per movie/episode.
       const units = new Map<string, { s: number; e: number; mine: EventRow[]; theirs: EventRow[] }>();
@@ -83,9 +95,8 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
           ev.kind === "unwatched" ||
           (ev.kind === "progress" && (ev.progress ?? 0) >= threshold);
         if (!decisive) continue;
-        const s = kind === "movie" ? -1 : ev.season;
-        const e = kind === "movie" ? -1 : ev.episode;
-        if (s == null || e == null) continue;
+        if (kind !== "movie" && (ev.season == null || ev.episode == null)) continue;
+        const [s, e] = kind === "movie" ? [-1, -1] : toApp(ev);
         const u = units.get(`${s}|${e}`) ?? { s, e, mine: [], theirs: [] };
         (ev.source === conn.pluginId ? u.theirs : u.mine).push(ev);
         units.set(`${s}|${e}`, u);
@@ -96,7 +107,7 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
         if (!latest) continue; // only the app itself ever touched it: nothing to tell it
         const app = appState(u.theirs, sent.get(`${m.key}|${u.s}|${u.e}`));
         if (app && latest.occurredAt <= app.at) continue; // the app acted last: it wins
-        const want = watchedNow(u.s, u.e);
+        const want = watchedNow(latest);
         if (want && !app?.watched) {
           out.push({ mediaKey: m.key, season: u.s, episode: u.e, action: "watched", at: latest.occurredAt });
         } else if (
