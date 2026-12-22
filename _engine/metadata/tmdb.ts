@@ -1,6 +1,8 @@
 // Movies and shows from TMDB (themoviedb.org). Needs a free key in TMDB_API_KEY:
 // either the v3 "API Key" or the v4 "Read Access Token" (starts with eyJ).
 // Attribution required by TMDB's terms is shown in the app footer.
+
+import { cinemetaSeasons } from "./cinemeta.ts";
 import {
   type Episode,
   type MediaInfo,
@@ -20,7 +22,7 @@ const img = (path: string | null | undefined, size = "w342") =>
   path ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 const tmdbType = (kind: MediaKind) => (kind === "movie" ? "movie" : "tv");
 /** Bumped when details gain fields; rows cached with an older version are fetched again (library.ts). */
-export const META_VERSION = 4; // 4: releaseDate and voteCount (2026-10-07)
+export const META_VERSION = 4; // 4: releaseDate and voteCount (2026-10-07). Shows' cinemetaSeasons: library.ts refreshStale
 
 // biome-ignore lint/suspicious/noExplicitAny: TMDB responses are loosely typed JSON
 type Json = any;
@@ -130,6 +132,8 @@ export function tmdbProvider(apiKey = process.env.TMDB_API_KEY, fetchFn: typeof 
           ...ids,
           backdrop: img(r.backdrop_path, "w1280"),
           seasons,
+          // Stremio/Nuvio's season sizes, to line their episode numbers up with TMDB's (cinemeta.ts).
+          cinemetaSeasons: await cinemetaSeasons(ids.imdb, fetchFn),
           totalEpisodes: seasons.reduce((n, s) => n + s.episodeCount, 0),
           airedEpisodes: airedCount(seasons, r.last_episode_to_air),
           status: r.status ?? null,
