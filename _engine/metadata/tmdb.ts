@@ -5,6 +5,7 @@
 import { cinemetaSeasons } from "./cinemeta.ts";
 import {
   type Episode,
+  lookupError,
   type MediaInfo,
   type MediaKind,
   type MetadataProvider,
@@ -37,7 +38,7 @@ export function tmdbProvider(apiKey = process.env.TMDB_API_KEY, fetchFn: typeof 
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 401) throw new ProviderUnavailable("TMDB rejected the key in TMDB_API_KEY.");
-    if (!res.ok) throw new Error(`TMDB ${path} returned ${res.status}`);
+    if (!res.ok) throw lookupError(`TMDB ${path} returned ${res.status}`, res.status);
     return res.json();
   }
 

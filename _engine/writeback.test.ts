@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Manifest, PushItem } from "../plugins/_sdk/index.ts";
 import { encrypt } from "./crypto.ts";
-import { connections, openDb } from "./db.ts";
+import { connections, openDb, pushes } from "./db.ts";
 import { appendEvents, eventsFor, type NewEvent, project } from "./events.ts";
 import { createLibrary } from "./library.ts";
 import type { MediaInfo, MetadataProvider } from "./metadata/types.ts";
@@ -38,11 +38,12 @@ const day = (d: number, h = 20) => new Date(Date.UTC(2026, 9, d, h)).toISOString
 const KEY = Buffer.alloc(32, 7);
 
 /** A fake app that remembers what it was told; notFound for titles it doesn't have. */
-function setup(mode: SyncMode, opts: { since?: number; missing?: string[] } = {}) {
+function setup(mode: SyncMode, opts: { since?: number; missing?: string[]; onCall?: (n: number) => void } = {}) {
   const db = openDb(":memory:");
   const lib = createLibrary(db, [provider]);
   for (const m of Object.values(info)) lib.upsertMedia(m);
   const received: PushItem[] = [];
+  let calls = 0;
   const manifest = {
     contract: 1,
     id: "player",
@@ -58,6 +59,7 @@ function setup(mode: SyncMode, opts: { since?: number; missing?: string[] } = {}
     manifest: async () => manifest,
     call: async (_id: string, _path: string, body: { items: PushItem[] }) => {
       received.push(...body.items);
+      opts.onCall?.(++calls);
       return {
         results: body.items.map((i) =>
           opts.missing?.includes(i.media.title ?? "") ? { ok: false, notFound: true } : { ok: true },
@@ -188,6 +190,50 @@ describe("keeping an app in sync (phase 6)", () => {
     t.add(ev({ mediaKey: show, season: 1, episode: 2, occurredAt: day(3) }));
     await t.wb.push("c1");
     expect(t.received).toMatchObject([{ action: "watched", season: 1, episode: 2 }]);
+  });
+
+  describe("a change while a long list is being sent", () => {
+    /** 51 marks = two requests; "during" runs while the first one is out. */
+    async function pushWhile(mode: SyncMode, during: (t: ReturnType<typeof setup>) => void) {
+      const t: ReturnType<typeof setup> = setup(mode, {
+        onCall: (n) => {
+          if (n === 1) during(t);
+        },
+      });
+      t.add(...Array.from({ length: 51 }, (_, i) => ev({ mediaKey: show, season: 1, episode: i + 1 })));
+      const summary = await t.wb.push("c1");
+      return { t, summary };
+    }
+
+    it("switching to Off stops the rest; turning it on again sends only what's left", async () => {
+      const { t, summary } = await pushWhile("add", (x) => x.wb.setMode("c1", "off"));
+      expect(t.received).toHaveLength(50);
+      expect(summary).toMatchObject({ ok: 50, failed: 1 });
+      expect(summary?.error).toBeTruthy();
+      expect(t.conn().lastPushAt).toBeNull();
+      t.wb.setMode("c1", "add");
+      await t.wb.push("c1");
+      expect(t.received).toHaveLength(51);
+    });
+
+    it("switching Full to Add only, or off and on again, stops the old list too", async () => {
+      const toAdd = await pushWhile("full", (x) => x.wb.setMode("c1", "add"));
+      expect(toAdd.t.received).toHaveLength(50);
+      const offOn = await pushWhile("add", (x) => {
+        x.wb.setMode("c1", "off");
+        x.wb.setMode("c1", "add");
+      });
+      expect(offOn.t.received).toHaveLength(50);
+      expect(offOn.t.conn().lastPushAt).toBeNull();
+    });
+
+    it("disconnecting stops the rest and leaves nothing behind", async () => {
+      const { t } = await pushWhile("add", (x) => {
+        x.db.delete(connections).where(eq(connections.id, "c1")).run();
+      });
+      expect(t.received).toHaveLength(50);
+      expect(t.db.select().from(pushes).all()).toEqual([]);
+    });
   });
 
   it("preview counts what turning a mode on would send, and sends nothing", async () => {

@@ -2,12 +2,13 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { exportAll, restore, weeklyBackup } from "./backup.ts";
+import { BackupError, exportAll, restore, weeklyBackup } from "./backup.ts";
 import { emailBackup, mailer } from "./backup-email.ts";
-import { connections, openDb, watchlist } from "./db.ts";
+import { connections, events, media, openDb, watchlist } from "./db.ts";
 import { appendEvents, eventsFor, project } from "./events.ts";
 import { createLibrary } from "./library.ts";
 import type { MediaInfo, MetadataProvider } from "./metadata/types.ts";
+import { getSettings, updateSettings } from "./settings.ts";
 
 const movie: MediaInfo = {
   key: "tmdb-movie-603",
@@ -116,4 +117,68 @@ describe("backups keep the watchlist (2026-10-07)", () => {
     const { watchlist: _, ...old } = backup;
     expect(() => restore(openDb(":memory:"), old)).not.toThrow();
   });
+});
+
+describe("backups bring settings back", () => {
+  /** A movie at 85%, in a library that counts 80% as watched. */
+  function at80() {
+    const db = openDb(":memory:");
+    createLibrary(db, [none]).upsertMedia(movie);
+    appendEvents(db, [
+      { mediaKey: movie.key, kind: "progress", progress: 0.85, source: "manual", occurredAt: "2024-01-01T20:00:00Z" },
+    ]);
+    updateSettings(db, { watchedThreshold: 0.8, theme: "forest", setupComplete: true });
+    return db;
+  }
+  const status = (db: ReturnType<typeof openDb>) =>
+    project("movie", eventsFor(db, movie.key), undefined, getSettings(db).watchedThreshold).status;
+
+  it("a fresh install, first-run setup done, gets the backup's settings and shows the same status", () => {
+    const from = at80();
+    const fresh = openDb(":memory:");
+    updateSettings(fresh, { watchedThreshold: 0.9, setupComplete: true }); // what the welcome page saves
+    restore(fresh, JSON.parse(JSON.stringify(exportAll(from))));
+    expect(status(from)).toBe("completed");
+    expect(status(fresh)).toBe("completed");
+    expect(getSettings(fresh)).toMatchObject({ watchedThreshold: 0.8, theme: "forest" });
+  });
+
+  it("a library with history keeps the settings chosen there and only gains the missing ones", () => {
+    const used = library();
+    updateSettings(used, { watchedThreshold: 0.95 });
+    restore(used, JSON.parse(JSON.stringify(exportAll(at80()))));
+    expect(getSettings(used)).toMatchObject({ watchedThreshold: 0.95, theme: "forest" });
+  });
+
+  it("settings this version doesn't know or accept are left out", () => {
+    const b = JSON.parse(JSON.stringify(exportAll(at80())));
+    b.settings.push({ key: "watchlistUntil", value: "lots" }, { key: "somethingElse", value: 1 });
+    const fresh = openDb(":memory:");
+    restore(fresh, b);
+    expect(getSettings(fresh)).toMatchObject({ theme: "forest", watchlistUntil: 0.25 });
+    expect(getSettings(fresh)).not.toHaveProperty("somethingElse");
+  });
+});
+
+describe("a damaged backup changes nothing", () => {
+  const backup = () => JSON.parse(JSON.stringify(exportAll(library())));
+  const bad: Record<string, (b: ReturnType<typeof backup>) => void> = {
+    "an event without a time": (b) => b.events.push({ ...b.events[0], occurredAt: undefined }),
+    "an event with a time that isn't one": (b) => b.events.push({ ...b.events[0], occurredAt: "yesterday" }),
+    "an event of an unknown kind": (b) => b.events.push({ ...b.events[0], kind: "eaten" }),
+    "a title without a name": (b) => b.media.push({ ...b.media[0], key: "tmdb-movie-1", title: undefined }),
+    "a watchlist that isn't a list": (b) => {
+      b.watchlist = { a: 1 };
+    },
+  };
+  for (const [name, damage] of Object.entries(bad)) {
+    it(name, () => {
+      const b = backup();
+      damage(b);
+      const fresh = openDb(":memory:");
+      expect(() => restore(fresh, b)).toThrow(BackupError);
+      expect(fresh.select().from(events).all()).toEqual([]);
+      expect(fresh.select().from(media).all()).toEqual([]);
+    });
+  }
 });

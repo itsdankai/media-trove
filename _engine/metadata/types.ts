@@ -55,6 +55,15 @@ export function sameTitle(a: string, b: string) {
 /** Thrown when a provider can't work yet (missing key) — the API turns it into a 503 with this message. */
 export class ProviderUnavailable extends Error {}
 
+/** Thrown when a source answered and asking again won't help (a deleted title: 404). */
+export class LookupRefused extends Error {}
+
+/** The error for a failed lookup: anything that may work later (busy, down, rate limited) is a plain Error. */
+export function lookupError(message: string, status: number) {
+  const permanent = status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+  return permanent ? new LookupRefused(message) : new Error(message);
+}
+
 export function makeKey(source: string, kind: MediaKind, id: string | number) {
   return `${source}-${kind}-${id}`;
 }

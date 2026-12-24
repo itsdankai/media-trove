@@ -6,6 +6,7 @@
 // keep those parts merged into one file, so a merged copy maps to a combined key holding every
 // part's ASIN: audible-audiobook-B0CTWQ44B4+B0D5DKK1VS.
 import {
+  lookupError,
   type MediaInfo,
   type MediaRef,
   type MetadataProvider,
@@ -115,7 +116,7 @@ export function audibleProvider(
   async function get(path: string, params: Record<string, string>): Promise<Json> {
     const qs = new URLSearchParams({ ...params, response_groups: groups, image_sizes: "500" });
     const res = await fetchFn(`${api}${path}?${qs}`, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`Audible catalog returned ${res.status}`);
+    if (!res.ok) throw lookupError(`Audible catalog returned ${res.status}`, res.status);
     return res.json();
   }
 

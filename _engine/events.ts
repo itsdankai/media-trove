@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { type Db, type EventRow, events } from "./db.ts";
+import { eventId, isoUtc } from "./event-id.ts";
 import type { EpisodeMap } from "./metadata/cinemeta.ts";
 import type { MediaKind } from "./metadata/types.ts";
 
@@ -21,11 +21,7 @@ export const BOOK_DONE = 0.99;
 /** Watches of the same movie or episode this close together, from any sources, are one viewing. */
 export const SAME_VIEWING = 12 * 60 * 60 * 1000;
 
-/** Same content, same id. A plugin re-sending an event it already sent changes nothing. */
-export function eventId(e: NewEvent) {
-  const parts = [e.source, e.mediaKey, e.kind, e.season ?? "", e.episode ?? "", e.progress ?? "", e.occurredAt];
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
-}
+export { eventId };
 
 /**
  * Appends events, skipping any already stored. Sync rule 4 (amended): a plugin's "unwatched" is
@@ -40,17 +36,19 @@ export function appendEvents(db: Db, list: NewEvent[], now = Date.now(), opts: {
       refused++;
       continue;
     }
+    const occurredAt = isoUtc(e.occurredAt);
+    if (!occurredAt) throw new Error(`Not a time: ${e.occurredAt}`);
     const res = db
       .insert(events)
       .values({
-        id: eventId(e),
+        id: eventId({ ...e, occurredAt }),
         mediaKey: e.mediaKey,
         kind: e.kind,
         season: e.season ?? null,
         episode: e.episode ?? null,
         progress: e.progress ?? null,
         source: e.source,
-        occurredAt: e.occurredAt,
+        occurredAt,
         createdAt: now,
       })
       .onConflictDoNothing()

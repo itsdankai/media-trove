@@ -1,7 +1,10 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { onWatchlist } from "../app/src/lib/api.ts";
 import { createApp } from "./app.ts";
-import { openDb } from "./db.ts";
+import { events, openDb, pushes } from "./db.ts";
 import { appendEvents, eventId, type NewEvent } from "./events.ts";
 import type { MediaInfo, MetadataProvider } from "./metadata/types.ts";
 
@@ -226,5 +229,79 @@ describe("favorites (2026-10-09)", () => {
     lib = await library(app);
     expect(lib[0].favoritedAt).toBeTypeOf("number");
     expect((await app.request("/api/favorites/audible-audiobook-B0NOTREAL1", { method: "PUT" })).status).toBe(404);
+  });
+});
+
+describe("times with a timezone offset", () => {
+  const movie = "tmdb-movie-603";
+  const utc = "2026-10-02T00:00:00.000Z";
+
+  it("are put in order by when they happened: watched at 00:00Z, unmarked at 01:00Z is unmarked", async () => {
+    const { app, db } = setup();
+    await post(app, [
+      { mediaKey: movie, kind: "watched", occurredAt: "2026-10-02T02:00:00+02:00" },
+      { mediaKey: movie, kind: "unwatched", occurredAt: "2026-10-02T01:00:00.000Z" },
+    ]);
+    const detail = (await (await app.request("/api/media/tmdb-movie-603")).json()) as { state: { status: string } };
+    expect(detail.state.status).toBe("planned");
+    expect(db.select().from(events).all()).toHaveLength(2);
+  });
+
+  it("the same moment written two ways is one event", async () => {
+    const { app, db } = setup();
+    await post(app, { mediaKey: movie, kind: "watched", occurredAt: "2026-10-02T02:00:00+02:00" });
+    await post(app, { mediaKey: movie, kind: "watched", occurredAt: "2026-10-02T00:00:00Z" });
+    expect(db.select().from(events).all()).toHaveLength(1);
+  });
+
+  it("events stored before this are put right when the database opens, without doubles", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "mt-times-")), "t.db");
+    const old = openDb(file);
+    const raw = (occurredAt: string, id: string, kind = "watched") => ({
+      id,
+      mediaKey: movie,
+      kind,
+      source: "manual",
+      occurredAt,
+      createdAt: 5,
+    });
+    old
+      .insert(events)
+      .values([
+        raw(utc, eventId({ mediaKey: movie, kind: "watched", source: "manual", occurredAt: utc })),
+        raw("2026-10-02T02:00:00+02:00", "same-moment"),
+        raw("2026-10-02T03:00:00+02:00", "unmark", "unwatched"),
+        raw("not a date", "broken"),
+      ])
+      .run();
+    old
+      .insert(pushes)
+      .values({
+        connectionId: "c",
+        mediaKey: movie,
+        season: -1,
+        episode: -1,
+        action: "watched",
+        at: "2026-10-02T02:00:00+02:00",
+        status: "ok",
+        pushedAt: 1,
+      })
+      .run();
+    old.$client.close();
+    const read = () => {
+      const db = openDb(file);
+      const rows = db.select().from(events).all();
+      const sent = db.select().from(pushes).all();
+      db.$client.close();
+      return { rows, sent };
+    };
+    const { rows, sent } = read();
+    expect(rows.map((r) => [r.kind, r.occurredAt, r.createdAt]).sort()).toEqual([
+      ["unwatched", "2026-10-02T01:00:00.000Z", 5],
+      ["watched", utc, 5],
+      ["watched", "not a date", 5],
+    ]);
+    expect(sent[0].at).toBe(utc);
+    expect(read().rows).toEqual(rows); // opening it again changes nothing
   });
 });

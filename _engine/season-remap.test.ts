@@ -197,20 +197,20 @@ describe("project() with the map", () => {
 });
 
 describe("write-back with the map", () => {
-  const info: MediaInfo = {
-    key: jjk,
-    kind: "show",
-    title: "JUJUTSU KAISEN",
-    year: 2020,
-    poster: null,
-    overview: null,
-    genres: [],
-    extra: jjkExtra,
-  };
-  const provider: MetadataProvider = { kinds: ["show"], search: async () => [], details: async () => info };
   const KEY = Buffer.alloc(32, 7);
 
-  function setup(pluginId: string) {
+  function setup(pluginId: string, extra: Record<string, unknown> = jjkExtra, syncMode: "add" | "full" = "add") {
+    const info: MediaInfo = {
+      key: jjk,
+      kind: "show",
+      title: "JUJUTSU KAISEN",
+      year: 2020,
+      poster: null,
+      overview: null,
+      genres: [],
+      extra,
+    };
+    const provider: MetadataProvider = { kinds: ["show"], search: async () => [], details: async () => info };
     const db = openDb(":memory:");
     const lib = createLibrary(db, [provider]);
     lib.upsertMedia(info);
@@ -240,14 +240,15 @@ describe("write-back with the map", () => {
         accountName: "me",
         credentials: encrypt(KEY, { token: "t" }),
         createdAt: Date.parse(day(1)),
-        syncMode: "add",
+        syncMode,
         syncModeSince: Date.parse(day(1)),
       })
       .run();
     const wb = createWriteback(db, lib, host, KEY);
     const add = (...list: NewEvent[]) => appendEvents(db, list, Date.now(), { followUnmarks: true });
     const sent = () => received.map((r) => [r.season, r.episode]);
-    return { wb, add, sent };
+    const conn = () => db.select().from(connections).get() as typeof connections.$inferSelect;
+    return { db, lib, info, wb, add, sent, conn, received };
   }
 
   it("Stremio's S2E1 goes to Nuvio as S2E1, not TMDB's S1E25", async () => {
@@ -273,11 +274,118 @@ describe("write-back with the map", () => {
     expect(t.sent()).toEqual([]);
   });
 
-  it("other apps get the numbers the events carry, as before", async () => {
+  it("other apps number by TMDB: Stremio's S2E1 and a manual S1E25 are one episode, sent once as S1E25", async () => {
     const t = setup("player");
-    t.add(ev({ season: 2, episode: 1 }));
+    t.add(ev({ season: 2, episode: 1 }), ev({ source: "manual", season: 1, episode: 25, occurredAt: day(3) }));
     await t.wb.push("c1");
+    expect(t.sent()).toEqual([[1, 25]]);
+  });
+
+  it("Full: an unmark reaches each app under its own number", async () => {
+    for (const [app, theirs] of [
+      ["nuvio", [2, 1]],
+      ["player", [1, 25]],
+    ] as const) {
+      const t = setup(app, jjkExtra, "full");
+      t.add(ev({ source: "stremio", season: 2, episode: 1 })); // the evidence that turns the map on
+      t.add(ev({ source: app, season: theirs[0], episode: theirs[1] }));
+      t.add(ev({ source: "manual", kind: "unwatched", season: 1, episode: 25, occurredAt: day(3) }));
+      await t.wb.push("c1");
+      expect(t.received).toMatchObject([{ action: "unwatched", season: theirs[0], episode: theirs[1] }]);
+    }
+  });
+
+  // --- marks on a show Stremio and Nuvio haven't reported anything unusual for yet (no map) ---
+
+  it("the first manual mark on TMDB's S1E25 goes to Nuvio as S2E1, with nothing from Nuvio before it", async () => {
+    const t = setup("nuvio");
+    t.add(ev({ source: "manual", season: 1, episode: 25 }), ev({ source: "manual", season: 1, episode: 3 }));
+    expect(await t.wb.push("c1")).toMatchObject({ ok: 2, failed: 0 });
+    expect(t.sent().sort()).toEqual([
+      [1, 3],
+      [2, 1],
+    ]);
+    // Nuvio reporting it back is the same viewing: nothing new to send.
+    t.add(ev({ source: "nuvio", season: 2, episode: 1, occurredAt: day(2, 21) }));
+    await t.wb.push("c1");
+    expect(t.received).toHaveLength(2);
+  });
+
+  // TMDB 7 + 3, Cinemeta 3 + 3 + 3: TMDB's S2E1 could be S2E1 or S3E2 in the app.
+  const oddSplit = {
+    imdb: "tt1",
+    seasons: [
+      { number: 1, episodeCount: 7 },
+      { number: 2, episodeCount: 3 },
+    ],
+    cinemetaSeasons: [
+      { number: 1, episodeCount: 3 },
+      { number: 2, episodeCount: 3 },
+      { number: 3, episodeCount: 3 },
+    ],
+  };
+
+  it("a mark whose number in Nuvio can't be known waits, with the reason shown; the rest still go", async () => {
+    const t = setup("nuvio", oddSplit);
+    t.add(ev({ source: "manual", season: 2, episode: 1 }), ev({ source: "manual", season: 1, episode: 2 }));
+    const s = await t.wb.push("c1");
+    expect(t.sent()).toEqual([[1, 2]]);
+    expect(s).toMatchObject({ ok: 1, failed: 1 });
+    expect(s?.error).toContain("JUJUTSU KAISEN");
+    expect(t.conn().lastPushAt).toBeNull(); // looked at again next time
+    expect(await t.wb.preview("c1", "add")).toMatchObject({ watched: 0, titles: 0 });
+  });
+
+  it("an episode Nuvio itself reported under that number isn't in doubt: its unmark goes through", async () => {
+    const t = setup("nuvio", oddSplit, "full");
+    t.add(ev({ source: "nuvio", season: 2, episode: 1 }));
+    t.add(ev({ source: "manual", kind: "unwatched", season: 2, episode: 1, occurredAt: day(3) }));
+    expect(await t.wb.push("c1")).toMatchObject({ ok: 1, failed: 0 });
+    expect(t.received).toMatchObject([{ action: "unwatched", season: 2, episode: 1 }]);
+  });
+
+  it("marks from Stremio are already in Nuvio's numbering and never wait", async () => {
+    const t = setup("nuvio", oddSplit);
+    t.add(ev({ season: 2, episode: 1 }));
+    expect(await t.wb.push("c1")).toMatchObject({ ok: 1, failed: 0 });
     expect(t.sent()).toEqual([[2, 1]]);
+  });
+
+  it("waits while Cinemeta's sizes are missing, then sends the right number once they're there", async () => {
+    const t = setup("nuvio", { ...jjkExtra, cinemetaSeasons: undefined });
+    t.add(ev({ source: "manual", season: 1, episode: 25 }));
+    expect(await t.wb.push("c1")).toMatchObject({ ok: 0, failed: 1 });
+    expect(t.sent()).toEqual([]);
+    t.lib.upsertMedia({ ...t.info, extra: jjkExtra });
+    expect(await t.wb.push("c1")).toMatchObject({ ok: 1, failed: 0 });
+    expect(t.sent()).toEqual([[2, 1]]);
+  });
+
+  it("a show Cinemeta doesn't know, or is a season behind on, still goes out under TMDB's numbers", async () => {
+    const behind = {
+      imdb: "tt1",
+      seasons: [
+        { number: 1, episodeCount: 10 },
+        { number: 2, episodeCount: 8 },
+      ],
+      cinemetaSeasons: [{ number: 1, episodeCount: 10 }],
+    };
+    for (const extra of [{ ...jjkExtra, cinemetaSeasons: null }, behind]) {
+      const t = setup("nuvio", extra);
+      t.add(ev({ source: "manual", season: 2, episode: 1 }));
+      expect(await t.wb.push("c1")).toMatchObject({ ok: 1, failed: 0 });
+      expect(t.sent()).toEqual([[2, 1]]);
+    }
+  });
+
+  it('"only new marks from now on" also covers marks that were waiting', async () => {
+    const t = setup("nuvio", oddSplit);
+    t.add(ev({ source: "manual", season: 2, episode: 1 }));
+    t.wb.setMode("c1", "off");
+    await t.wb.settleBacklog("c1", "add");
+    t.wb.setMode("c1", "add");
+    expect(await t.wb.push("c1")).toMatchObject({ sent: 0, failed: 0 });
+    expect(t.sent()).toEqual([]);
   });
 });
 
