@@ -5,6 +5,7 @@ import { decrypt, encrypt } from "./crypto.ts";
 import { connections, openDb } from "./db.ts";
 import { appendEvents, eventsFor, type NewEvent, project } from "./events.ts";
 import { createLibrary } from "./library.ts";
+import { tmdbProvider } from "./metadata/tmdb.ts";
 import { type MediaInfo, type MetadataProvider, ProviderUnavailable } from "./metadata/types.ts";
 import type { CatalogEntry, PluginHost } from "./plugins/host.ts";
 import { createSync } from "./sync.ts";
@@ -237,6 +238,41 @@ describe("sync engine", () => {
     expect(stored?.lastError).toContain("TMDB_API_KEY");
 
     keySet = true;
+    expect(await sync.syncNow(conn.id)).toMatchObject({ received: 3, added: 2, unmatched: 1 });
+  });
+
+  it("a lookup that fails for now (timeout, TMDB down) loses nothing: the next sync gets it", async () => {
+    const db = openDb(":memory:");
+    let down = true;
+    const flaky: MetadataProvider = {
+      ...provider,
+      resolve: async (r) => {
+        if (down && r.imdb === "tt11280740") throw new Error("TMDB /find returned 503");
+        return provider.resolve?.(r) ?? null;
+      },
+    };
+    const sync = createSync(db, createLibrary(db, [flaky]), fakeHost(pluginEvents), Buffer.alloc(32, 1));
+    const conn = await sync.connect("fake", { password: "right" });
+    await expect(sync.syncNow(conn.id)).rejects.toThrow("503");
+    expect(db.select().from(connections).get()?.cursor).toBeNull();
+    expect(db.select().from(connections).get()?.lastError).toContain("503");
+    down = false;
+    expect(await sync.syncNow(conn.id)).toMatchObject({ received: 3, added: 2, unmatched: 1 });
+  });
+
+  it("a title TMDB no longer has doesn't hold up the rest", async () => {
+    const db = openDb(":memory:");
+    const gone = tmdbProvider("key", (async (url: string) =>
+      String(url).includes("/find/")
+        ? new Response(JSON.stringify({ movie_results: [{ id: 1 }], tv_results: [] }))
+        : new Response("{}", { status: 404 })) as unknown as typeof fetch);
+    const mixed: MetadataProvider = {
+      ...provider,
+      resolve: async (r) => (r.imdb === "tt0000000" ? (gone.resolve?.(r) ?? null) : (provider.resolve?.(r) ?? null)),
+      details: async (k) => (k === "tmdb-movie-1" ? gone.details(k) : info[k]),
+    };
+    const sync = createSync(db, createLibrary(db, [mixed]), fakeHost(pluginEvents), Buffer.alloc(32, 1));
+    const conn = await sync.connect("fake", { password: "right" });
     expect(await sync.syncNow(conn.id)).toMatchObject({ received: 3, added: 2, unmatched: 1 });
   });
 

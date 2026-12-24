@@ -8,7 +8,7 @@ import { decrypt, encrypt } from "./crypto.ts";
 import { type ConnectionRow, connections, type Db, events, idMap, pushes } from "./db.ts";
 import { appendEvents, type NewEvent } from "./events.ts";
 import type { Library } from "./library.ts";
-import { ProviderUnavailable } from "./metadata/types.ts";
+import { LookupRefused, ProviderUnavailable } from "./metadata/types.ts";
 import type { PluginHost } from "./plugins/host.ts";
 
 export type SyncSummary = { received: number; added: number; unmatched: number; refused: number; at: number };
@@ -105,11 +105,13 @@ export function createSync(
     const out: NewEvent[] = [];
     let unmatched = 0;
     for (const e of list) {
-      // No usable metadata source (TMDB key missing or rejected): stop before the cursor moves, so the
-      // same items come again once it's fixed. The error shows on the connection in Settings.
+      // The lookup didn't work this time (TMDB down or busy, its key missing or rejected): stop before the
+      // cursor moves, so the same items come again. The error shows on the connection in Settings.
+      // Only a title the source refuses for good (deleted there) is passed over.
       const mediaKey = await lib.resolve(e.media).catch((err) => {
+        if (err instanceof LookupRefused) return null;
         if (err instanceof ProviderUnavailable) throw err;
-        return null;
+        throw new Error(`Couldn't look up "${e.media.title ?? e.media.imdb ?? "a title"}": ${(err as Error).message}`);
       });
       if (!mediaKey) {
         unmatched++;

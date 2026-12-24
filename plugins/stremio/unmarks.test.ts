@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
-import { type Cursor, itemEvents, type LibraryItem, orderVideos } from "./plugin.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import stremio, { type Cursor, itemEvents, type LibraryItem, orderVideos } from "./plugin.ts";
 
 const videos = Array.from({ length: 4 }, (_, i) => ({ id: `tt1:1:${i + 1}`, season: 1, episode: i + 1 }));
 const ids = orderVideos(videos);
@@ -66,5 +66,28 @@ describe("stremio unmarks", () => {
     await itemEvents(movie(1), cursor);
     expect((await itemEvents(movie(0), cursor)).map((e) => e.kind)).toEqual(["unwatched"]);
     expect((await itemEvents(movie(1), cursor)).map((e) => e.kind)).toEqual(["watched"]); // watched again later
+  });
+});
+
+describe("stremio unmarks, through a whole sync", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a movie unmarked with no resume position left is reported once", async () => {
+    let item: LibraryItem = { ...movie(1), _mtime: "2026-10-06T00:00:00Z" };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ result: [item] })));
+    const sync = async (cursor: unknown) => {
+      const r = await stremio.request("/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ credentials: { authKey: "k" }, cursor }),
+      });
+      return (await r.json()) as { events: { kind: string }[]; cursor: unknown };
+    };
+    const first = await sync(null);
+    expect(first.events.map((e) => e.kind)).toEqual(["watched"]);
+    item = { ...movie(0), _mtime: "2026-10-07T00:00:00Z" };
+    const second = await sync(first.cursor);
+    expect(second.events.map((e) => e.kind)).toEqual(["unwatched"]);
+    expect((await sync(second.cursor)).events).toEqual([]);
   });
 });

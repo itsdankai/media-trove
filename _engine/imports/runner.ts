@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { type Db, events, idMap, imports } from "../db.ts";
+import { isoUtc } from "../event-id.ts";
 import { appendEvents, eventsFor, type NewEvent, SAME_VIEWING } from "../events.ts";
 import type { Library } from "../library.ts";
 import { createAnimeInfo } from "../metadata/animedb.ts";
@@ -139,6 +140,11 @@ export function createImports(db: Db, lib: Library, opts: { dataDir: string; fet
           missed.add(refId(e));
           continue;
         }
+        const occurredAt = isoUtc(e.occurredAt);
+        if (!occurredAt) {
+          miss(e.media.title ?? e.media.imdb ?? e.episodeImdb ?? "");
+          continue;
+        }
         matched.add(hit.key);
         out.push({
           mediaKey: hit.key,
@@ -147,7 +153,7 @@ export function createImports(db: Db, lib: Library, opts: { dataDir: string; fet
           episode: hit.episode ?? e.episode,
           progress: e.progress,
           source: importSourceId(job.source),
-          occurredAt: e.occurredAt,
+          occurredAt,
         });
       }
       job.summary.titles = matched.size;

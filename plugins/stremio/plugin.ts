@@ -171,7 +171,9 @@ export default definePlugin<Creds>({
     const todo = items
       // Not just the library: Stremio keeps anything you play without adding it as a "removed, temp"
       // item, and that's real watch history too. Only skip items with no activity at all.
-      .filter((i) => hasActivity(i) && i._id.startsWith("tt") && (i._mtime > cursor.since || retry.has(i._id)))
+      // A movie reported as watched before still counts: with nothing left on it, it was unmarked.
+      .filter((i) => hasActivity(i) || cursor.counts[i._id] > 0)
+      .filter((i) => i._id.startsWith("tt") && (i._mtime > cursor.since || retry.has(i._id)))
       .sort((a, b) => a._mtime.localeCompare(b._mtime));
     const { events, done, failed } = await processBudgeted(todo, (item) => itemEvents(item, cursor));
     // Anything that failed or didn't fit in this round is retried next round, whatever its time.

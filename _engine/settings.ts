@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Db } from "./db.ts";
 import { settings } from "./db.ts";
 import { DEFAULT_THRESHOLD } from "./events.ts";
@@ -30,6 +31,46 @@ export type Settings = {
   lightTheme?: string;
   darkTheme?: string;
 };
+
+/** What a settings change may hold (the API), and what a backup may bring back (backup.ts). */
+export const settingsSchema = z.object({
+  watchedThreshold: z.number().min(0.5).max(1).optional(),
+  setupComplete: z.boolean().optional(),
+  caughtUpDays: z.number().int().min(0).max(730).optional(), // 0 = any time
+  watchlistUntil: z.number().min(0).max(0.9).optional(),
+  ratingPosters: z.boolean().optional(),
+  theme: z
+    .string()
+    .regex(/^[a-z0-9]{2,20}$/)
+    .optional(),
+  effects: z
+    .array(z.enum(["underglow", "ambient", "motion", "shine", "horizon", "neon", "popcorn"]))
+    .max(7)
+    .optional(),
+  palette: z
+    .object({
+      nh: z.number().min(0).max(360),
+      nc: z.number().min(0).max(0.1),
+      ph: z.number().min(0).max(360),
+      gh: z.number().min(0).max(360),
+    })
+    .optional(),
+  amoled: z.boolean().optional(),
+  mode: z.enum(["light", "dark", "system"]).optional(),
+  // The Sun / Moon switch remembers the one-look theme it left on each side (DUWOP lookForSide).
+  lightTheme: z
+    .string()
+    .regex(/^[a-z0-9]{2,20}$/)
+    .optional(),
+  darkTheme: z
+    .string()
+    .regex(/^[a-z0-9]{2,20}$/)
+    .optional(),
+  font: z
+    .string()
+    .regex(/^[a-z]{2,20}$/)
+    .optional(),
+});
 
 const defaults: Settings = {
   watchedThreshold: DEFAULT_THRESHOLD,

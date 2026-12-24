@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { eventId, isoUtc } from "./event-id.ts";
+import type { NewEvent } from "./events.ts";
 
 // The event log is the source of truth: rows are only ever added. Everything the UI shows
 // (watched, progress, status) is worked out from it, so any source can be replayed safely.
@@ -157,7 +159,37 @@ export function openDb(file: string) {
       ALTER TABLE connections ADD COLUMN last_push_at INTEGER;
       ALTER TABLE connections ADD COLUMN last_push_summary TEXT;`);
   }
+  sqlite.transaction(() => utcTimes(sqlite))();
   return drizzle(sqlite);
+}
+
+/**
+ * Times stored before 2026-12-24 could carry an offset or lack milliseconds, and sorted wrong as text.
+ * An event's id includes its time, so it changes too; one that's then already there is a double and goes.
+ */
+function utcTimes(sqlite: Database.Database) {
+  const other = "NOT LIKE '____-__-__T__:__:__.___Z'";
+  const rename = sqlite.prepare("UPDATE OR IGNORE events SET id = ?, occurred_at = ? WHERE id = ?");
+  const drop = sqlite.prepare("DELETE FROM events WHERE id = ?");
+  const old = sqlite
+    .prepare(
+      `SELECT id, media_key AS mediaKey, kind, season, episode, progress, source, occurred_at AS occurredAt
+       FROM events WHERE occurred_at ${other}`,
+    )
+    .all() as (NewEvent & { id: string })[];
+  for (const e of old) {
+    const occurredAt = isoUtc(e.occurredAt);
+    if (!occurredAt) continue; // not a time at all: left as it is
+    const id = eventId({ ...e, occurredAt });
+    rename.run(id, occurredAt, e.id);
+    if (id !== e.id) drop.run(e.id);
+  }
+  const setAt = sqlite.prepare("UPDATE pushes SET at = ? WHERE rowid = ?");
+  const sent = sqlite.prepare(`SELECT rowid AS row, at FROM pushes WHERE at ${other}`).all();
+  for (const p of sent as { row: number; at: string }[]) {
+    const at = isoUtc(p.at);
+    if (at) setAt.run(at, p.row);
+  }
 }
 
 export type Db = ReturnType<typeof openDb>;

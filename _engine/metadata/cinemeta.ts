@@ -60,6 +60,15 @@ function convert(from: SeasonCount[], to: SeasonCount[], s: number, e: number): 
   return [s, e]; // past the end of the target's list (it hasn't caught up yet)
 }
 
+const onList = (l: SeasonCount[], s: number, e: number) =>
+  l.some((x) => x.number === s && e >= 1 && e <= x.episodeCount);
+
+/** Seasons that have started: TMDB lists announced ones, Cinemeta only once they air (no airDate field = aired). */
+const onAir = (l: SeasonCount[], now: number) => {
+  const today = new Date(now).toISOString().slice(0, 10);
+  return l.filter((x) => x.airDate === undefined || (x.airDate != null && x.airDate <= today));
+};
+
 export type EpisodeMap = {
   /** An event's season/episode in TMDB's numbering (what the UI and watchedEpisodes use). */
   toTmdb(e: Ep): [number, number];
@@ -80,13 +89,13 @@ type Ep = Pick<EventRow, "source" | "season" | "episode">;
 export function episodeMap(extra: Record<string, unknown>, list: Ep[], now = Date.now()): EpisodeMap | null {
   const tmdb = real(extra.seasons);
   const cm = real(extra.cinemetaSeasons);
-  const today = new Date(now).toISOString().slice(0, 10);
-  const onAir = tmdb.filter((x) => x.airDate === undefined || (x.airDate != null && x.airDate <= today));
-  if (!tmdb.length || !cm.length || onAir.length === cm.length) return null;
-  const onTmdb = (s: number, e: number) => tmdb.some((x) => x.number === s && e >= 1 && e <= x.episodeCount);
+  if (!tmdb.length || !cm.length || onAir(tmdb, now).length === cm.length) return null;
   const off = list.some(
     (ev) =>
-      CINEMETA_NUMBERED.has(ev.source) && ev.season != null && ev.episode != null && !onTmdb(ev.season, ev.episode),
+      CINEMETA_NUMBERED.has(ev.source) &&
+      ev.season != null &&
+      ev.episode != null &&
+      !onList(tmdb, ev.season, ev.episode),
   );
   if (!off) return null;
   return {
@@ -96,4 +105,36 @@ export function episodeMap(extra: Record<string, unknown>, list: Ep[], now = Dat
         : [ev.season as number, ev.episode as number],
     toCinemeta: (s, e) => convert(tmdb, cm, s, e),
   };
+}
+
+/**
+ * The number to send Stremio or Nuvio for an episode that came in under TMDB's (a mark made here, an import,
+ * a media server). `sure` is false when it could be a different episode there; writeback.ts then waits instead
+ * of marking the wrong one. `map` is the show's episodeMap: with it, the split is known to matter.
+ */
+export function appNumber(
+  extra: Record<string, unknown>,
+  map: EpisodeMap | null,
+  s: number,
+  e: number,
+  now = Date.now(),
+): { at: [number, number]; sure: boolean } {
+  const raw: [number, number] = [s, e];
+  const tmdb = real(extra.seasons);
+  const cm = real(extra.cinemetaSeasons);
+  if (s < 1 || !tmdb.length) return { at: raw, sure: true };
+  if (extra.cinemetaSeasons === undefined) return { at: raw, sure: false }; // Cinemeta didn't answer yet
+  if (!cm.length) return { at: raw, sure: true }; // Cinemeta doesn't know the show
+  if (!map && onAir(tmdb, now).length === cm.length) return { at: raw, sure: true }; // same seasons (see episodeMap)
+  const at = convert(tmdb, cm, s, e);
+  if (at[0] === s && at[1] === e) {
+    // Off Cinemeta's list is fine only when Cinemeta is simply behind: every earlier season is the same size.
+    const behind =
+      cm[cm.length - 1].number <= s &&
+      tmdb.every((x) => x.number >= s || cm.some((y) => y.number === x.number && y.episodeCount === x.episodeCount));
+    return { at, sure: behind || onList(cm, s, e) };
+  }
+  // Without a map, both numbers may exist in the app as different episodes. Only one reading is left when the
+  // app has no such number, and TMDB has no episode by the new one (so the app's own report of it turns the map on).
+  return { at, sure: map !== null || (!onList(cm, s, e) && !onList(tmdb, at[0], at[1])) };
 }

@@ -7,6 +7,8 @@
 //     episode is newer than the app's latest (so an unmark made in the app is never undone).
 //   - Add only: watched marks only. Nothing in the app is ever unmarked.
 //   - Full: also unmarks, but only ones made after the mode was turned on.
+//   - Never the wrong episode: a mark whose number in the app can't be known (cinemeta.ts appNumber)
+//     waits and is shown as failed, and the rest still goes.
 //   - No echo: the app reporting a pushed mark back is the same viewing (events.ts SAME_VIEWING).
 //
 // "What the app has" is its own events plus what we last pushed it (the pushes table).
@@ -16,7 +18,7 @@ import { decrypt, encrypt } from "./crypto.ts";
 import { type ConnectionRow, connections, type Db, type EventRow, events, media, pushes } from "./db.ts";
 import { eventsFor, project } from "./events.ts";
 import type { Library } from "./library.ts";
-import { CINEMETA_NUMBERED, episodeMap } from "./metadata/cinemeta.ts";
+import { appNumber, CINEMETA_NUMBERED, episodeMap } from "./metadata/cinemeta.ts";
 import { type MediaKind, parseKey } from "./metadata/types.ts";
 import type { PluginHost } from "./plugins/host.ts";
 import { getSettings } from "./settings.ts";
@@ -33,6 +35,7 @@ export type Planned = {
   episode: number;
   action: "watched" | "unwatched";
   at: string;
+  held?: true; // not sent: the episode's number in the app isn't certain
 };
 
 const BATCH = 50;
@@ -75,11 +78,11 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
       const map = kind === "show" ? episodeMap(m.extra, list) : null;
       const state = project(kind, list, m.extra.airedEpisodes as number | undefined, threshold, false, map);
       // Shows Cinemeta splits into seasons differently from TMDB (cinemeta.ts): episodes are grouped and sent
-      // in the app's own numbering. Stremio and Nuvio number by Cinemeta; other apps get the numbers the
-      // events carry, as before.
-      const toApp = (ev: EventRow): [number, number] => {
-        if (!map || !CINEMETA_NUMBERED.has(conn.pluginId)) return [ev.season as number, ev.episode as number];
-        return map.toCinemeta(...map.toTmdb(ev));
+      // in the app's own numbering. Stremio and Nuvio number by Cinemeta, other apps by TMDB.
+      const toApp = (ev: EventRow): { at: [number, number]; sure: boolean } => {
+        const raw: [number, number] = [ev.season as number, ev.episode as number];
+        if (!CINEMETA_NUMBERED.has(conn.pluginId)) return { at: map ? map.toTmdb(ev) : raw, sure: true };
+        return CINEMETA_NUMBERED.has(ev.source) ? { at: raw, sure: true } : appNumber(m.extra, map, ...raw);
       };
       const watchedNow = (ev: EventRow) => {
         if (kind === "movie") return (state.watchCount ?? 0) > 0;
@@ -88,7 +91,9 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
       };
 
       // Group the decisive events (marks, unmarks, and positions past the threshold) per movie/episode.
-      const units = new Map<string, { s: number; e: number; mine: EventRow[]; theirs: EventRow[] }>();
+      // `doubt`: the number it most likely has in the app, for a mark whose number isn't certain.
+      type Unit = { s: number; e: number; mine: EventRow[]; theirs: EventRow[]; doubt?: [number, number] };
+      const units = new Map<string, Unit>();
       for (const ev of list) {
         const decisive =
           ev.kind === "watched" ||
@@ -96,8 +101,10 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
           (ev.kind === "progress" && (ev.progress ?? 0) >= threshold);
         if (!decisive) continue;
         if (kind !== "movie" && (ev.season == null || ev.episode == null)) continue;
-        const [s, e] = kind === "movie" ? [-1, -1] : toApp(ev);
-        const u = units.get(`${s}|${e}`) ?? { s, e, mine: [], theirs: [] };
+        const to = kind === "movie" ? { at: [-1, -1] as [number, number], sure: true } : toApp(ev);
+        const [s, e] = to.sure ? to.at : [ev.season as number, ev.episode as number];
+        const u: Unit = units.get(`${s}|${e}`) ?? { s, e, mine: [], theirs: [] };
+        if (!to.sure) u.doubt = to.at;
         (ev.source === conn.pluginId ? u.theirs : u.mine).push(ev);
         units.set(`${s}|${e}`, u);
       }
@@ -105,7 +112,19 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
       for (const u of units.values()) {
         const latest = u.mine.at(-1); // MediaTrove's latest action from any other source (list is oldest first)
         if (!latest) continue; // only the app itself ever touched it: nothing to tell it
-        const app = appState(u.theirs, sent.get(`${m.key}|${u.s}|${u.e}`));
+        const pushed = sent.get(`${m.key}|${u.s}|${u.e}`);
+        // No doubt left once Stremio or Nuvio used that number for it, or the app took it before.
+        const known =
+          pushed?.status === "ok" || [...u.mine, ...u.theirs].some((ev) => CINEMETA_NUMBERED.has(ev.source));
+        if (u.doubt && !known) {
+          const [season, episode] = u.doubt;
+          const settled = sent.get(`${m.key}|${season}|${episode}`); // "only new marks from now on"
+          if (settled?.status === "skipped" && latest.occurredAt <= settled.at) continue;
+          if (watchedNow(latest))
+            out.push({ mediaKey: m.key, season, episode, action: "watched", at: latest.occurredAt, held: true });
+          continue;
+        }
+        const app = appState(u.theirs, pushed);
         if (app && latest.occurredAt <= app.at) continue; // the app acted last: it wins
         const want = watchedNow(latest);
         if (want && !app?.watched) {
@@ -182,13 +201,22 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
           ),
         ]
       : null;
-    const planned = await plan(conn, conn.syncMode as SyncMode, keys);
-    const summary: PushSummary = { sent: planned.length, ok: 0, notFound: 0, failed: 0, at: started };
+    const all = await plan(conn, conn.syncMode as SyncMode, keys);
+    const planned = all.filter((p) => !p.held);
+    const held = all.filter((p) => p.held);
+    const summary: PushSummary = { sent: all.length, ok: 0, notFound: 0, failed: held.length, at: started };
+    if (held.length) summary.error = heldMessage(held);
+    // The user can switch sync off, change its mode or disconnect while a long list is going out.
+    const changed = () => {
+      const now = get(id);
+      return !now || now.syncMode !== conn.syncMode || now.syncModeSince !== conn.syncModeSince;
+    };
     let credentials = decrypt(key, conn.credentials);
     try {
       for (let i = 0; i < planned.length; i += BATCH) {
         const batch = planned.slice(i, i + BATCH);
         const items = await Promise.all(batch.map(toItem));
+        if (changed()) throw new Error("Sync was changed while sending, so the rest wasn't sent.");
         const res = await host.call<PushResult>(conn.pluginId, "/push", { credentials, items });
         if (res.credentials) {
           credentials = res.credentials;
@@ -197,6 +225,7 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
             .where(eq(connections.id, id))
             .run();
         }
+        if (!get(id)) throw new Error("Disconnected while sending."); // leave no rows behind for it
         batch.forEach((p, j) => {
           const r = res.results?.[j];
           if (!r?.ok && !r?.notFound) {
@@ -231,12 +260,21 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
     db.update(connections)
       .set({
         // Failures are retried next time: only move on when everything got an answer.
-        ...(summary.failed === 0 ? { lastPushAt: started } : {}),
+        ...(summary.failed === 0 && !changed() ? { lastPushAt: started } : {}),
         lastPushSummary: JSON.stringify(summary),
       })
       .where(eq(connections.id, id))
       .run();
     return summary;
+  }
+
+  function heldMessage(held: Planned[]) {
+    const titles = [...new Set(held.map((p) => p.mediaKey))].map(
+      (k) => db.select().from(media).where(eq(media.key, k)).get()?.title ?? k,
+    );
+    const names = titles.slice(0, 3).join(", ") + (titles.length > 3 ? ` and ${titles.length - 3} more` : "");
+    const n = held.length === 1 ? "1 episode wasn't" : `${held.length} episodes weren't`;
+    return `${n} sent, because the app may number them differently: ${names}. Mark them in the app itself.`;
   }
 
   /** Pushes to every connection that keeps its app in sync (after the user marks something). */
@@ -258,12 +296,13 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
     if (!conn) throw new Error("connection not found");
     const planned = await plan({ ...conn, syncModeSince: Date.now() }, mode, null);
     const now = Date.now();
-    for (const p of planned) {
+    for (const { held, ...p } of planned) {
       const row = { connectionId: id, ...p, status: "skipped", pushedAt: now };
-      db.insert(pushes)
-        .values(row)
-        .onConflictDoUpdate({ target: [pushes.connectionId, pushes.mediaKey, pushes.season, pushes.episode], set: row })
-        .run();
+      const insert = db.insert(pushes).values(row);
+      const target = [pushes.connectionId, pushes.mediaKey, pushes.season, pushes.episode];
+      // A held one's number is a best guess: never write over what's known about that episode.
+      if (held) insert.onConflictDoNothing().run();
+      else insert.onConflictDoUpdate({ target, set: row }).run();
     }
     return planned.length;
   }
@@ -278,7 +317,8 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
     db.update(connections)
       .set({
         syncMode: mode,
-        ...(turningOn || toFull ? { syncModeSince: Date.now() } : {}),
+        // Always later than before, so a push already under way can tell sync was switched off and on (doPush).
+        ...(turningOn || toFull ? { syncModeSince: Math.max(Date.now(), (conn.syncModeSince ?? 0) + 1) } : {}),
         ...(turningOn ? { lastPushAt: null } : {}),
       })
       .where(eq(connections.id, id))
@@ -289,7 +329,8 @@ export function createWriteback(db: Db, lib: Library, host: PluginHost, key: Buf
   async function preview(id: string, mode: SyncMode) {
     const conn = get(id);
     if (!conn) throw new Error("connection not found");
-    const planned = await plan({ ...conn, syncModeSince: conn.syncModeSince ?? Date.now() }, mode, null);
+    const all = await plan({ ...conn, syncModeSince: conn.syncModeSince ?? Date.now() }, mode, null);
+    const planned = all.filter((p) => !p.held);
     const titles = new Map<string, number>();
     for (const p of planned) titles.set(p.mediaKey, (titles.get(p.mediaKey) ?? 0) + 1);
     const sample = [...titles.keys()]

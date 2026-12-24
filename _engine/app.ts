@@ -28,7 +28,7 @@ import { createLibrary, type Library } from "./library.ts";
 import { episodeMap } from "./metadata/cinemeta.ts";
 import { type MediaKind, type MetadataProvider, mediaKinds, ProviderUnavailable, parseKey } from "./metadata/types.ts";
 import { type PluginHost, PluginUserError } from "./plugins/host.ts";
-import { getSettings, updateSettings } from "./settings.ts";
+import { getSettings, settingsSchema, updateSettings } from "./settings.ts";
 import type { Sync } from "./sync.ts";
 import { syncModes, type Writeback } from "./writeback.ts";
 
@@ -194,51 +194,7 @@ export function createApp(
       // --- settings -------------------------------------------------------------------------
       .get("/api/settings", (c) => c.json(getSettings(db)))
 
-      .put(
-        "/api/settings",
-        zValidator(
-          "json",
-          z.object({
-            watchedThreshold: z.number().min(0.5).max(1).optional(),
-            setupComplete: z.boolean().optional(),
-            caughtUpDays: z.number().int().min(0).max(730).optional(), // 0 = any time
-            watchlistUntil: z.number().min(0).max(0.9).optional(),
-            ratingPosters: z.boolean().optional(),
-            theme: z
-              .string()
-              .regex(/^[a-z0-9]{2,20}$/)
-              .optional(),
-            effects: z
-              .array(z.enum(["underglow", "ambient", "motion", "shine", "horizon", "neon", "popcorn"]))
-              .max(7)
-              .optional(),
-            palette: z
-              .object({
-                nh: z.number().min(0).max(360),
-                nc: z.number().min(0).max(0.1),
-                ph: z.number().min(0).max(360),
-                gh: z.number().min(0).max(360),
-              })
-              .optional(),
-            amoled: z.boolean().optional(),
-            mode: z.enum(["light", "dark", "system"]).optional(),
-            // The Sun / Moon switch remembers the one-look theme it left on each side (DUWOP lookForSide).
-            lightTheme: z
-              .string()
-              .regex(/^[a-z0-9]{2,20}$/)
-              .optional(),
-            darkTheme: z
-              .string()
-              .regex(/^[a-z0-9]{2,20}$/)
-              .optional(),
-            font: z
-              .string()
-              .regex(/^[a-z]{2,20}$/)
-              .optional(),
-          }),
-        ),
-        (c) => c.json(updateSettings(db, c.req.valid("json"))),
-      )
+      .put("/api/settings", zValidator("json", settingsSchema), (c) => c.json(updateSettings(db, c.req.valid("json"))))
 
       // --- media ----------------------------------------------------------------------------
       .get("/api/search", zValidator("query", z.object({ kind: kindSchema, q: z.string().min(1) })), async (c) => {
